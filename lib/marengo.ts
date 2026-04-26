@@ -71,6 +71,36 @@ const QUERY_GROUPS: QueryEntry[] = [
   { category: "excavation", query: "person near open trench on construction site",        threshold: 0.14, topK: 2 },
   { category: "excavation", query: "worker in unprotected dig site or excavation",        threshold: 0.14, topK: 2 },
 
+  // ── footProtection (threshold 0.09, topK 2) ──────────────────────────────
+  { category: "footProtection", query: "construction worker without steel-toe boots or safety footwear", threshold: 0.09, topK: 2 },
+  { category: "footProtection", query: "worker wearing sneakers or open shoes on construction site",     threshold: 0.09, topK: 2 },
+  { category: "footProtection", query: "person without protective footwear in hazardous work area",      threshold: 0.09, topK: 2 },
+
+  // ── hearingProtection (threshold 0.09, topK 2) ───────────────────────────
+  { category: "hearingProtection", query: "worker near loud machinery without ear protection or earmuffs",     threshold: 0.09, topK: 2 },
+  { category: "hearingProtection", query: "construction worker operating jackhammer without hearing protection", threshold: 0.09, topK: 2 },
+  { category: "hearingProtection", query: "person without earplugs near generator or compressor",              threshold: 0.09, topK: 2 },
+
+  // ── respiratoryProtection (threshold 0.09, topK 2) ──────────────────────
+  { category: "respiratoryProtection", query: "worker without dust mask or respirator in dusty environment",  threshold: 0.09, topK: 2 },
+  { category: "respiratoryProtection", query: "construction worker without N95 or respirator near concrete or silica dust", threshold: 0.09, topK: 2 },
+  { category: "respiratoryProtection", query: "person cutting concrete or grinding without respiratory protection",         threshold: 0.09, topK: 2 },
+
+  // ── electricalHazard (threshold 0.12, topK 2) ────────────────────────────
+  { category: "electricalHazard", query: "worker near exposed electrical wires or live cables on construction site", threshold: 0.12, topK: 2 },
+  { category: "electricalHazard", query: "construction site electrical panel without lockout tagout",                threshold: 0.12, topK: 2 },
+  { category: "electricalHazard", query: "worker near overhead power lines without safe distance",                   threshold: 0.12, topK: 2 },
+
+  // ── scaffolding (threshold 0.12, topK 2) ─────────────────────────────────
+  { category: "scaffolding", query: "worker on unsafe or overloaded scaffolding structure",          threshold: 0.12, topK: 2 },
+  { category: "scaffolding", query: "person climbing scaffolding without safety harness or guardrail", threshold: 0.12, topK: 2 },
+  { category: "scaffolding", query: "scaffolding missing planks guardrails or base plates",           threshold: 0.12, topK: 2 },
+
+  // ── housekeeping (threshold 0.11, topK 2) ────────────────────────────────
+  { category: "housekeeping", query: "construction site with debris tools or materials creating trip hazard", threshold: 0.11, topK: 2 },
+  { category: "housekeeping", query: "worker walking through cluttered or obstructed walkway",               threshold: 0.11, topK: 2 },
+  { category: "housekeeping", query: "construction site with improperly stacked materials or unstable pile",  threshold: 0.11, topK: 2 },
+
   // ── general (threshold 0.13, topK 2) ─────────────────────────────────────
   { category: "general", query: "construction site safety violation PPE missing",              threshold: 0.13, topK: 2 },
   { category: "general", query: "worker not wearing required personal protective equipment",  threshold: 0.13, topK: 2 },

@@ -18,10 +18,16 @@ const VIOLATION_TYPES: ViolationType[] = [
   "Missing eye protection",
   "Missing fall protection",
   "Missing gloves",
+  "Missing foot protection",
+  "Missing hearing protection",
+  "Missing respiratory protection",
   "Working at height without protection",
   "Excavation zone violation",
   "Restricted area access",
   "Equipment operation hazard",
+  "Electrical hazard",
+  "Scaffolding violation",
+  "Housekeeping hazard",
   "Danger zone",
   "Unclear",
 ];
@@ -41,16 +47,23 @@ const UNSAFE_CONTEXTS: UnsafeContext[] = [
   "working_at_height",
   "excavation_zone",
   "equipment_operation",
+  "electrical_hazard",
+  "scaffolding",
+  "housekeeping",
   "unclear",
 ];
 
 const VIOLATION_TYPE_LIST =
   '"Missing hardhat" | "Missing safety vest" | "Missing eye protection" | ' +
-  '"Missing fall protection" | "Missing gloves" | "Working at height without protection" | ' +
-  '"Excavation zone violation" | "Restricted area access" | "Equipment operation hazard" | ' +
+  '"Missing fall protection" | "Missing gloves" | "Missing foot protection" | ' +
+  '"Missing hearing protection" | "Missing respiratory protection" | ' +
+  '"Working at height without protection" | "Excavation zone violation" | ' +
+  '"Restricted area access" | "Equipment operation hazard" | ' +
+  '"Electrical hazard" | "Scaffolding violation" | "Housekeeping hazard" | ' +
   '"Danger zone" | "Unclear"';
 
 const FINDING_SCHEMA = `{
+      "cameraId": "CAM-01 | CAM-02 | CAM-NE | CAM-SW | CAM-ENTRY | CAM-SITE (infer from scene or use CAM-01)",
       "timestamp": "HH:MM:SS",
       "clipStart": "HH:MM:SS",
       "clipEnd": "HH:MM:SS",
@@ -60,9 +73,12 @@ const FINDING_SCHEMA = `{
         "safetyVest": "present | missing | unclear",
         "eyeProtection": "present | missing | unclear",
         "fallProtection": "present | missing | unclear",
-        "gloves": "present | missing | unclear"
+        "gloves": "present | missing | unclear",
+        "footProtection": "present | missing | unclear",
+        "hearingProtection": "present | missing | unclear",
+        "respiratoryProtection": "present | missing | unclear"
       },
-      "unsafeContext": "none | near_heavy_equipment | restricted_zone | working_at_height | excavation_zone | equipment_operation | unclear",
+      "unsafeContext": "none | near_heavy_equipment | restricted_zone | working_at_height | excavation_zone | equipment_operation | electrical_hazard | scaffolding | housekeeping | unclear",
       "severity": "low | medium | high",
       "confidence": 0.0,
       "zone": "Entry Zone | Equipment Zone | Restricted Zone | Excavation Zone | Elevated Work Zone | General Site",
@@ -83,19 +99,24 @@ const PPE_VIOLATIONS_PROMPT = `You are a strict construction site safety AI trai
 Analyze this construction site video for ALL PPE violations.
 
 STEP 1 — Scan the video chronologically. Note every worker and their PPE status.
+         If you can infer the camera angle or position (e.g., entry gate, northeast corner, equipment yard),
+         assign a cameraId like "CAM-ENTRY", "CAM-NE", "CAM-EQUIP", "CAM-01" etc.
 
-STEP 2 — For each worker, evaluate ALL FIVE items:
-  1. Hard hat (OSHA 29 CFR 1926.100)
+STEP 2 — For each worker, evaluate ALL EIGHT items:
+  1. Hard hat                  (OSHA 29 CFR 1926.100)
   2. High-visibility safety vest (OSHA 29 CFR 1926.201)
   3. Eye protection — safety glasses or goggles (OSHA 29 CFR 1926.102)
   4. Fall protection — harness + lanyard if at height >6 ft (OSHA 29 CFR 1926.502)
   5. Protective gloves if handling materials (OSHA 29 CFR 1926.28)
+  6. Foot protection — steel-toe boots or safety footwear (OSHA 29 CFR 1926.96)
+  7. Hearing protection — earplugs/earmuffs near loud equipment (OSHA 29 CFR 1926.101)
+  8. Respiratory protection — dust mask/respirator in dusty or chemical environments (OSHA 29 CFR 1926.103)
 
 STEP 3 — Report EACH missing/unclear item as a SEPARATE finding.
 One worker missing hardhat AND vest = TWO findings.
 
 Severity:
-  high   — immediate life-safety risk (heights, moving equipment)
+  high   — immediate life-safety risk (heights, moving equipment, electrical)
   medium — clear PPE violation in active work area
   low    — minor gap in lower-risk area
 
@@ -110,13 +131,19 @@ const ENVIRONMENTAL_HAZARDS_PROMPT = `You are a strict construction site safety 
 ⚠️ SAFETY-CRITICAL BIAS: A missed hazard costs lives. Err on inclusion — only return
 { "findings": [] } if there are clearly no hazardous conditions.
 
-Scan this video for ENVIRONMENTAL HAZARDS and BEHAVIORAL VIOLATIONS:
+Scan this video for ENVIRONMENTAL HAZARDS and BEHAVIORAL VIOLATIONS.
+If you can infer the camera position from the scene, assign a cameraId like "CAM-ENTRY", "CAM-NE", "CAM-EQUIP", "CAM-01" etc.
+
+Check each of these hazard categories:
 
 1. EQUIPMENT OPERATION HAZARD — worker within operating radius of crane/excavator/forklift (OSHA 29 CFR 1926.602)
-2. EXCAVATION ZONE VIOLATION — worker in unprotected trench ≥5 ft deep (OSHA 29 CFR 1926.651/652)
-3. RESTRICTED AREA ACCESS — person crossing safety tape or barriers (OSHA 29 CFR 1926.200)
+2. EXCAVATION ZONE VIOLATION — worker in unprotected trench ≥5 ft deep without shoring/sloping (OSHA 29 CFR 1926.651/652)
+3. RESTRICTED AREA ACCESS — person crossing safety tape or barriers without authorization (OSHA 29 CFR 1926.200)
 4. WORKING AT HEIGHT WITHOUT PROTECTION — worker >6 ft up with no fall arrest/guardrail/net (OSHA 29 CFR 1926.502)
-5. DANGER ZONE — suspended load, unstable scaffold, live electrical (OSHA 29 CFR 1926.416/753/451)
+5. ELECTRICAL HAZARD — exposed wires, unguarded panels, work near overhead power lines, missing lockout/tagout (OSHA 29 CFR 1926.416)
+6. SCAFFOLDING VIOLATION — missing guardrails, planks, base plates; overloaded scaffold; climbing outside designated access (OSHA 29 CFR 1926.451)
+7. HOUSEKEEPING HAZARD — debris, tools, materials blocking walkways; improperly stacked materials; trip hazards in high-traffic areas (OSHA 29 CFR 1926.25)
+8. DANGER ZONE — suspended load over workers, unstable structure, live electrical proximity (OSHA 29 CFR 1926.416/753/451)
 
 Return ONLY valid JSON:
 { "findings": [${FINDING_SCHEMA}] }
@@ -143,18 +170,26 @@ Marengo match confidence: ${(hit.confidence * 100).toFixed(0)}%
 probable safety violation. Your role is to INSPECT every visible worker, CLASSIFY
 all violations, and REPORT them — not to dismiss the segment.
 
-INSPECT every visible worker in the clip for ALL FIVE PPE items:
+If you can infer the camera angle or position from the scene, assign a cameraId (e.g., "CAM-01", "CAM-ENTRY", "CAM-NE", "CAM-EQUIP").
+
+INSPECT every visible worker in the clip for ALL EIGHT PPE items:
   1. Hard hat                    (OSHA 29 CFR 1926.100)
   2. High-visibility safety vest (OSHA 29 CFR 1926.201)
   3. Eye protection              (OSHA 29 CFR 1926.102)
   4. Protective gloves           (OSHA 29 CFR 1926.28)
   5. Fall protection             (OSHA 29 CFR 1926.502) — required if at height >6 ft
+  6. Foot protection — steel-toe boots or safety footwear (OSHA 29 CFR 1926.96)
+  7. Hearing protection — earplugs/earmuffs near loud machinery (OSHA 29 CFR 1926.101)
+  8. Respiratory protection — dust mask or respirator in dusty environments (OSHA 29 CFR 1926.103)
 
 ALSO check for environmental hazards:
-  - Worker within operating radius of heavy machinery
-  - Worker in open trench / excavation without cave-in protection
-  - Worker crossing safety tape or entering restricted zone
+  - Worker within operating radius of heavy machinery (crane, excavator, forklift)
+  - Worker in open trench / excavation without shoring or cave-in protection
+  - Worker crossing safety tape or entering restricted zone without authorization
   - Suspended loads above workers
+  - Exposed electrical wiring, open panels, or work near overhead power lines
+  - Scaffolding missing guardrails, planks, or base plates
+  - Debris, tools, or materials blocking walkways or creating trip hazards
   - Any other immediately dangerous condition
 
 RULES:
@@ -230,6 +265,7 @@ const FINDINGS_RESPONSE_SCHEMA = {
       items: {
         type: "object",
         properties: {
+          cameraId:          { type: "string" },
           timestamp:         { type: "string" },
           clipStart:         { type: "string" },
           clipEnd:           { type: "string" },
@@ -237,11 +273,14 @@ const FINDINGS_RESPONSE_SCHEMA = {
           ppeStatus: {
             type: "object",
             properties: {
-              hardhat:        { type: "string" },
-              safetyVest:     { type: "string" },
-              eyeProtection:  { type: "string" },
-              fallProtection: { type: "string" },
-              gloves:         { type: "string" },
+              hardhat:               { type: "string" },
+              safetyVest:            { type: "string" },
+              eyeProtection:         { type: "string" },
+              fallProtection:        { type: "string" },
+              gloves:                { type: "string" },
+              footProtection:        { type: "string" },
+              hearingProtection:     { type: "string" },
+              respiratoryProtection: { type: "string" },
             },
             required: ["hardhat", "safetyVest", "eyeProtection", "fallProtection", "gloves"],
           },
@@ -300,6 +339,7 @@ function hydrateFinding(f: any, fallbackTs: number, fallbackStart: number, fallb
 
   return {
     id:               uuidv4(),
+    cameraId:         typeof f.cameraId === "string" && f.cameraId ? f.cameraId : undefined,
     timestamp:        f.timestamp  ?? formatTime(tsSeconds),
     timestampSeconds: tsSeconds,
     clipStart:        f.clipStart  ?? formatTime(startSec),

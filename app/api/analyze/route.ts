@@ -375,6 +375,9 @@ export async function POST(request: NextRequest) {
     findings,
     isMockData,
     analysisMode: usedMode,
+    review: {
+      findings: Object.fromEntries(findings.map((finding) => [finding.id, { status: "pending" as const }])),
+    },
   };
 
   await saveSession(session);

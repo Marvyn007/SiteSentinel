@@ -4,9 +4,6 @@ import { useRouter } from "next/navigation";
 import VideoPlayer, { VideoPlayerHandle } from "@/components/VideoPlayer";
 import PipelineStatus from "@/components/PipelineStatus";
 import ErrorModal, { ErrorKind } from "@/components/ErrorModal";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { AnalysisStep } from "@/types";
 import { AlertCircle, Video, Upload, Link, CheckCircle2, Zap, PlayCircle, Info, ShieldCheck } from "lucide-react";
 
@@ -251,7 +248,7 @@ export default function AnalyzePage() {
       );
 
       setStep("complete");
-      setTimeout(() => router.push("/findings"), 600);
+      setTimeout(() => router.push(`/findings?session=${data.sessionId}`), 600);
     } catch (e: unknown) {
       clearTimeout(stepTimer);
       setModal({ kind: "generic", detail: e instanceof Error ? e.message : String(e) });
@@ -274,8 +271,21 @@ export default function AnalyzePage() {
 
   // ── Render ────────────────────────────────────────────────────────────────
 
+  const inputBase: React.CSSProperties = {
+    fontFamily: "'JetBrains Mono', monospace",
+    fontSize: "0.83rem",
+    background: "#FFFFFF",
+    border: "1px solid #D8D3CA",
+    borderRadius: "6px",
+    padding: "10px 14px",
+    color: "#0C1C3E",
+    outline: "none",
+    width: "100%",
+    transition: "border-color 0.15s ease",
+  };
+
   return (
-    <div className="max-w-3xl mx-auto space-y-8">
+    <div className="max-w-3xl mx-auto" style={{ display: "flex", flexDirection: "column", gap: "28px" }}>
       {modal && (
         <ErrorModal
           kind={modal.kind}
@@ -283,68 +293,158 @@ export default function AnalyzePage() {
           onClose={() => { setModal(null); setStep("idle"); }}
         />
       )}
+
+      {/* ── Header ─────────────────────────────────────────────────── */}
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-white">Analyze Footage</h1>
-          <p className="text-gray-400 mt-1">Upload construction site footage — AI detects all PPE violations automatically.</p>
+          <span className="label-tag">New Analysis</span>
+          <h1
+            style={{
+              fontFamily: "'Barlow Condensed', sans-serif",
+              fontWeight: 800,
+              fontSize: "2.8rem",
+              color: "#0C1C3E",
+              lineHeight: 1,
+              letterSpacing: "-0.01em",
+              marginTop: "6px",
+            }}
+          >
+            Analyze Footage
+          </h1>
+          <p
+            style={{
+              fontFamily: "'DM Sans', sans-serif",
+              fontSize: "0.9rem",
+              color: "#6B7280",
+              marginTop: "6px",
+            }}
+          >
+            Upload construction footage — AI detects PPE violations automatically.
+          </p>
         </div>
-        <Button
+        <button
           onClick={handleDemoLoad}
           disabled={busy}
-          variant="outline"
-          size="sm"
-          className="border-blue-800 text-blue-400 hover:text-blue-300 hover:border-blue-600 mt-1"
+          style={{
+            fontFamily: "'Barlow Condensed', sans-serif",
+            fontWeight: 700,
+            fontSize: "0.78rem",
+            letterSpacing: "0.06em",
+            textTransform: "uppercase",
+            background: "transparent",
+            color: "#E87722",
+            border: "1px solid rgba(232,119,34,0.5)",
+            borderRadius: "6px",
+            padding: "8px 16px",
+            cursor: busy ? "not-allowed" : "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+            opacity: busy ? 0.5 : 1,
+            marginTop: "4px",
+          }}
         >
-          <Zap className="w-3.5 h-3.5 mr-1.5" />
+          <Zap style={{ width: "13px", height: "13px" }} />
           Load Demo Video
-        </Button>
+        </button>
       </div>
 
-      {/* Mode tabs */}
-      <div className="flex gap-1 bg-gray-900 rounded-lg p-1 border border-gray-800 w-fit">
+      {/* ── Mode tabs ──────────────────────────────────────────────── */}
+      <div
+        style={{
+          display: "flex",
+          gap: "4px",
+          background: "#EDE9E3",
+          borderRadius: "8px",
+          padding: "4px",
+          width: "fit-content",
+          border: "1px solid #D8D3CA",
+        }}
+      >
         {(["url", "upload"] as const).map((m) => (
           <button
             key={m}
             onClick={() => { setMode(m); resetVideo(); }}
             disabled={busy}
-            className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-              mode === m ? "bg-blue-600 text-white" : "text-gray-400 hover:text-white"
-            }`}
+            style={{
+              fontFamily: "'Barlow Condensed', sans-serif",
+              fontWeight: 700,
+              fontSize: "0.85rem",
+              letterSpacing: "0.04em",
+              textTransform: "uppercase",
+              display: "flex",
+              alignItems: "center",
+              gap: "7px",
+              padding: "8px 18px",
+              borderRadius: "6px",
+              border: "none",
+              cursor: busy ? "not-allowed" : "pointer",
+              background: mode === m ? "#0C1C3E" : "transparent",
+              color: mode === m ? "#FFFFFF" : "#6B7280",
+              transition: "all 0.15s ease",
+            }}
           >
-            {m === "upload" ? <Upload className="w-4 h-4" /> : <Link className="w-4 h-4" />}
+            {m === "upload" ? <Upload style={{ width: "14px", height: "14px" }} /> : <Link style={{ width: "14px", height: "14px" }} />}
             {m === "upload" ? "Upload File" : "Paste URL / URI"}
           </button>
         ))}
       </div>
 
-      {/* URL mode */}
+      {/* ── URL mode ───────────────────────────────────────────────── */}
       {mode === "url" && (
-        <div className="space-y-3">
-          <Label className="text-gray-300 font-medium">S3 URI or HTTPS URL</Label>
-          <div className="flex gap-3">
-            <Input
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          <label
+            style={{
+              fontFamily: "'Barlow Condensed', sans-serif",
+              fontWeight: 700,
+              fontSize: "0.72rem",
+              letterSpacing: "0.1em",
+              textTransform: "uppercase",
+              color: "#6B7280",
+            }}
+          >
+            S3 URI or HTTPS URL
+          </label>
+          <div style={{ display: "flex", gap: "8px" }}>
+            <input
               value={uri}
               onChange={(e) => setUri(e.target.value)}
               placeholder="s3://bucket/footage.mp4  or  https://..."
-              className="bg-gray-900 border-gray-700 text-white placeholder:text-gray-600 flex-1"
+              style={inputBase}
               onKeyDown={(e) => e.key === "Enter" && !busy && handleLoad()}
               disabled={busy}
+              onFocus={e => { e.currentTarget.style.borderColor = "#E87722"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(232,119,34,0.12)"; }}
+              onBlur={e => { e.currentTarget.style.borderColor = "#D8D3CA"; e.currentTarget.style.boxShadow = "none"; }}
             />
-            <Button
+            <button
               onClick={handleLoad}
               disabled={!uri.trim() || busy}
-              variant="outline"
-              className="border-gray-700 text-gray-300"
+              style={{
+                fontFamily: "'Barlow Condensed', sans-serif",
+                fontWeight: 700,
+                fontSize: "0.85rem",
+                letterSpacing: "0.04em",
+                textTransform: "uppercase",
+                background: "#0C1C3E",
+                color: "#FFFFFF",
+                border: "none",
+                borderRadius: "6px",
+                padding: "10px 20px",
+                cursor: !uri.trim() || busy ? "not-allowed" : "pointer",
+                opacity: !uri.trim() || busy ? 0.5 : 1,
+                flexShrink: 0,
+                whiteSpace: "nowrap",
+              }}
             >
               Load Video
-            </Button>
+            </button>
           </div>
         </div>
       )}
 
-      {/* Upload mode */}
+      {/* ── Upload mode ────────────────────────────────────────────── */}
       {mode === "upload" && (
-        <div className="space-y-3">
+        <div>
           <input ref={fileInputRef} type="file" accept="video/*" className="hidden" onChange={onFileInputChange} />
 
           {uploadState === "idle" && (
@@ -353,54 +453,155 @@ export default function AnalyzePage() {
               onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
               onDragLeave={() => setDragOver(false)}
               onDrop={onDrop}
-              className={`border-2 border-dashed rounded-xl p-16 text-center cursor-pointer transition-colors ${
-                dragOver ? "border-blue-500 bg-blue-950/20" : "border-gray-700 hover:border-gray-500"
-              }`}
+              style={{
+                border: `2px dashed ${dragOver ? "#E87722" : "#D8D3CA"}`,
+                borderRadius: "10px",
+                padding: "64px 32px",
+                textAlign: "center",
+                cursor: "pointer",
+                background: dragOver ? "#FFF0E6" : "#FFFFFF",
+                transition: "all 0.15s ease",
+              }}
             >
-              <Upload className="w-10 h-10 text-gray-600 mx-auto mb-3" />
-              <p className="text-gray-400 font-medium">Drop a video file here</p>
-              <p className="text-gray-600 text-sm mt-1">or click to browse</p>
-              <p className="text-gray-700 text-xs mt-3">MP4, MOV, AVI, WebM</p>
+              <div
+                style={{
+                  width: "52px",
+                  height: "52px",
+                  background: dragOver ? "#FDEBD8" : "#EDE9E3",
+                  borderRadius: "12px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  margin: "0 auto 16px",
+                }}
+              >
+                <Upload style={{ width: "22px", height: "22px", color: dragOver ? "#E87722" : "#9AA3B4" }} />
+              </div>
+              <p
+                style={{
+                  fontFamily: "'Barlow Condensed', sans-serif",
+                  fontWeight: 700,
+                  fontSize: "1.1rem",
+                  color: "#0C1C3E",
+                  letterSpacing: "0.01em",
+                }}
+              >
+                Drop a video file here
+              </p>
+              <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "0.83rem", color: "#8A95A8", marginTop: "4px" }}>
+                or click to browse
+              </p>
+              <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: "0.7rem", color: "#C4BDB5", marginTop: "12px" }}>
+                MP4 · MOV · AVI · WebM
+              </p>
             </div>
           )}
 
           {uploadState === "uploading" && (
-            <div className="border border-gray-800 rounded-xl p-8 space-y-4">
-              <p className="text-gray-300 text-sm font-medium">Uploading to S3…</p>
-              <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
-                <div className="h-full bg-blue-500 rounded-full transition-all duration-200" style={{ width: `${uploadProgress}%` }} />
+            <div
+              style={{
+                border: "1px solid #D8D3CA",
+                borderRadius: "10px",
+                padding: "28px",
+                background: "#FFFFFF",
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px",
+              }}
+            >
+              <p style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700, fontSize: "1rem", color: "#0C1C3E", letterSpacing: "0.02em" }}>
+                Uploading to S3…
+              </p>
+              <div className="progress-bar">
+                <div className="progress-bar-fill" style={{ width: `${uploadProgress}%` }} />
               </div>
-              <p className="text-gray-500 text-xs font-mono">{uploadProgress}%</p>
+              <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: "0.78rem", color: "#E87722" }}>
+                {uploadProgress}%
+              </p>
             </div>
           )}
 
           {uploadState === "done" && (
-            <div className="flex items-center gap-3 border border-green-900 bg-green-950/30 rounded-xl px-5 py-4">
-              <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0" />
-              <div>
-                <p className="text-green-300 text-sm font-medium">Upload complete</p>
-                <p className="text-green-700 text-xs font-mono mt-0.5 truncate max-w-md">{s3Uri}</p>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "12px",
+                border: "1px solid #BBF7D0",
+                background: "#F0FDF4",
+                borderRadius: "10px",
+                padding: "16px 20px",
+              }}
+            >
+              <CheckCircle2 style={{ width: "20px", height: "20px", color: "#16A34A", flexShrink: 0 }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <p style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700, fontSize: "0.95rem", color: "#16A34A" }}>
+                  Upload complete
+                </p>
+                <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: "0.7rem", color: "#86EFAC", marginTop: "2px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {s3Uri}
+                </p>
               </div>
-              <button onClick={resetVideo} className="ml-auto text-gray-500 hover:text-gray-300 text-xs">Change</button>
+              <button
+                onClick={resetVideo}
+                style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "0.78rem", color: "#6B7280", background: "none", border: "none", cursor: "pointer", flexShrink: 0 }}
+              >
+                Change
+              </button>
             </div>
           )}
         </div>
       )}
 
+      {/* ── Error / warning ────────────────────────────────────────── */}
       {error && (
-        <div className={`flex items-start gap-2 text-sm ${isYouTube ? "text-amber-400" : "text-red-400"}`}>
-          {isYouTube ? <Info className="w-4 h-4 flex-shrink-0 mt-0.5" /> : <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />}
-          {error}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "8px",
+            padding: "12px 16px",
+            borderRadius: "8px",
+            background: isYouTube ? "#FFFBEB" : "#FEF2F2",
+            border: `1px solid ${isYouTube ? "#FDE68A" : "#FECACA"}`,
+          }}
+        >
+          {isYouTube
+            ? <Info style={{ width: "16px", height: "16px", color: "#D97706", flexShrink: 0, marginTop: "1px" }} />
+            : <AlertCircle style={{ width: "16px", height: "16px", color: "#DC2626", flexShrink: 0, marginTop: "1px" }} />
+          }
+          <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "0.83rem", color: isYouTube ? "#92400E" : "#991B1B" }}>
+            {error}
+          </span>
         </div>
       )}
 
+      {/* ── Video preview area ─────────────────────────────────────── */}
       {ready ? (
         <>
           {isYouTube ? (
-            <div className="border border-red-900/60 bg-red-950/10 rounded-xl overflow-hidden space-y-0">
-              <div className="flex items-center gap-2 px-4 py-2 bg-red-950/30 border-b border-red-900/40">
-                <PlayCircle className="w-4 h-4 text-red-400" />
-                <span className="text-red-300 text-xs font-medium">YouTube preview — analysis requires Upload tab</span>
+            <div
+              style={{
+                border: "1px solid #FECACA",
+                borderRadius: "10px",
+                overflow: "hidden",
+                background: "#FFFFFF",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  padding: "10px 16px",
+                  background: "#FEF2F2",
+                  borderBottom: "1px solid #FECACA",
+                }}
+              >
+                <PlayCircle style={{ width: "14px", height: "14px", color: "#DC2626" }} />
+                <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "0.78rem", color: "#991B1B" }}>
+                  YouTube preview — analysis requires Upload tab
+                </span>
               </div>
               <iframe
                 src={youtubeUrl.replace("watch?v=", "embed/").replace("youtu.be/", "youtube.com/embed/")}
@@ -410,40 +611,100 @@ export default function AnalyzePage() {
               />
             </div>
           ) : isMockPreview ? (
-            <div className="border border-amber-900/60 bg-amber-950/20 rounded-xl p-8 text-center space-y-2">
-              <Video className="w-8 h-8 text-amber-600 mx-auto" />
-              <p className="text-amber-400 text-sm font-medium">Video preview unavailable — no S3 read access</p>
-              <p className="text-amber-700 text-xs font-mono break-all">{s3Uri}</p>
-              <p className="text-gray-600 text-xs">Bedrock will access the file directly via S3</p>
+            <div
+              style={{
+                border: "1px solid #FDE68A",
+                background: "#FFFBEB",
+                borderRadius: "10px",
+                padding: "32px",
+                textAlign: "center",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                alignItems: "center",
+              }}
+            >
+              <Video style={{ width: "28px", height: "28px", color: "#D97706" }} />
+              <p style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700, fontSize: "0.95rem", color: "#92400E" }}>
+                Video preview unavailable — no S3 read access
+              </p>
+              <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: "0.7rem", color: "#B45309", wordBreak: "break-all" }}>
+                {s3Uri}
+              </p>
+              <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "0.78rem", color: "#9AA3B4" }}>
+                Bedrock will access the file directly via S3
+              </p>
             </div>
           ) : (
-            <VideoPlayer ref={videoRef} src={videoUrl} />
+            <div style={{ border: "1px solid #D8D3CA", borderRadius: "10px", overflow: "hidden", background: "#000" }}>
+              <VideoPlayer ref={videoRef} src={videoUrl} />
+            </div>
           )}
 
-          {/* What the pipeline checks */}
-          <div className="flex items-start gap-2.5 bg-blue-950/30 border border-blue-900/50 rounded-lg px-4 py-3">
-            <ShieldCheck className="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5" />
-            <p className="text-blue-300 text-xs leading-relaxed">
-              Automatically scans for <span className="font-medium text-blue-200">hardhat, safety vest, eye protection, gloves, fall protection</span> violations and environmental hazards (excavation zones, restricted areas, equipment proximity) across the entire video using Marengo semantic search + Pegasus AI analysis.
+          {/* ── Pipeline checks info ──────────────────────────────── */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: "10px",
+              padding: "14px 18px",
+              background: "#F5F2ED",
+              border: "1px solid #D8D3CA",
+              borderRadius: "8px",
+              borderLeft: "3px solid #E87722",
+            }}
+          >
+            <ShieldCheck style={{ width: "16px", height: "16px", color: "#E87722", flexShrink: 0, marginTop: "1px" }} />
+            <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "0.8rem", color: "#4A5568", lineHeight: 1.55 }}>
+              Scans for{" "}
+              <strong style={{ color: "#0C1C3E" }}>hardhat, safety vest, eye protection, gloves, fall protection</strong>
+              {" "}violations and environmental hazards across the full video using Marengo semantic search + Pegasus AI analysis.
             </p>
           </div>
 
           {step !== "idle" && step !== "error" && <PipelineStatus step={step} />}
 
-          <Button
+          <button
             onClick={handleAnalyze}
             disabled={busy || step === "complete"}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 text-base"
-            size="lg"
+            style={{
+              fontFamily: "'Barlow Condensed', sans-serif",
+              fontWeight: 800,
+              fontSize: "1.15rem",
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+              background: busy || step === "complete" ? "#C4BDB5" : "#0C1C3E",
+              color: "#FFFFFF",
+              border: "none",
+              borderRadius: "8px",
+              padding: "16px",
+              cursor: busy || step === "complete" ? "not-allowed" : "pointer",
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "8px",
+              transition: "background 0.15s ease",
+            }}
           >
             {busy ? "Analyzing…" : "Analyze Video"}
-          </Button>
+          </button>
         </>
       ) : (
         mode === "url" && (
-          <div className="border-2 border-dashed border-gray-800 rounded-xl p-16 text-center">
-            <Video className="w-10 h-10 text-gray-700 mx-auto mb-3" />
-            <p className="text-gray-600">Load a video above to preview it here</p>
+          <div
+            style={{
+              border: "2px dashed #D8D3CA",
+              borderRadius: "10px",
+              padding: "64px 32px",
+              textAlign: "center",
+              background: "#FFFFFF",
+            }}
+          >
+            <Video style={{ width: "36px", height: "36px", color: "#C4BDB5", margin: "0 auto 12px" }} />
+            <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "0.875rem", color: "#9AA3B4" }}>
+              Load a video above to preview it here
+            </p>
           </div>
         )
       )}
