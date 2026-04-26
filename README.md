@@ -86,21 +86,21 @@ S3 Video URI
 
 ```mermaid
 flowchart TD
-    A([S3 Video URI]) --> B[/api/presign\nGenerate HTTPS presigned URL]
-    B --> C[/api/analyze]
-    C --> D[Marengo 3.0\nAsync video embedding\nStartAsyncInvoke + poll]
-    D --> E[Marengo 3.0\nText embedding per query\nInvokeModel x40+]
-    E --> F[Cosine similarity scoring\nCategory-aware threshold / topK]
-    F --> G[Candidate clip list\nCategory-aware dedup]
-    G --> H[Pegasus 1.2\nPer-clip structured analysis\nJSON Schema output]
-    H --> I[Confidence blend\n65% Pegasus + 35% Marengo]
-    I --> J[Full-video Pegasus\nTwo parallel passes\nPPE + environmental]
-    J --> K[Merge + deduplicate\nSort by severity]
-    K --> L[Session saved\ndata/sessions.json]
-    L --> M([/findings\nReview queue])
-    M --> N[Export\nJSON / CSV / Markdown]
-    M --> O[/map\nSVG site map]
-    M --> P[/validation\nPrecision / Recall / F1]
+    A["S3 Video URI"] --> B["/api/presign — Generate HTTPS presigned URL"]
+    B --> C["/api/analyze"]
+    C --> D["Marengo 3.0 — Async video embedding (StartAsyncInvoke)"]
+    D --> E["Marengo 3.0 — Text embedding per query (InvokeModel x40+)"]
+    E --> F["Cosine similarity scoring — category-aware threshold and topK"]
+    F --> G["Candidate clip list — category-aware dedup"]
+    G --> H["Pegasus 1.2 — per-clip structured analysis (JSON Schema output)"]
+    H --> I["Confidence blend — 65% Pegasus + 35% Marengo"]
+    I --> J["Full-video Pegasus — two parallel passes (PPE + environmental)"]
+    J --> K["Merge and deduplicate — sort by severity"]
+    K --> L["Session saved to data/sessions.json"]
+    L --> M["/findings — Review queue"]
+    M --> N["Export: JSON / CSV / Markdown"]
+    M --> O["/map — SVG site map"]
+    M --> P["/validation — Precision / Recall / F1"]
 ```
 
 ---
