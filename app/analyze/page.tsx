@@ -510,7 +510,7 @@ export default function AnalyzePage() {
               }}
             >
               <p style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700, fontSize: "1rem", color: "#0C1C3E", letterSpacing: "0.02em" }}>
-                Uploading to S3…
+                Uploading
               </p>
               <div className="progress-bar">
                 <div className="progress-bar-fill" style={{ width: `${uploadProgress}%` }} />

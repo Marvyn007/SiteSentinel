@@ -2,10 +2,16 @@ import type { Metadata } from "next";
 import "./globals.css";
 import Link from "next/link";
 import Image from "next/image";
+import NavLinks from "./NavLinks";
 
 export const metadata: Metadata = {
   title: "SiteSentinel AI",
   description: "AI safety review queue for construction footage",
+  icons: {
+    icon: "/logo.png",
+    shortcut: "/logo.png",
+    apple: "/logo.png",
+  },
 };
 
 const NAV = [
@@ -79,13 +85,7 @@ export default function RootLayout({
           <div style={{ width: "1px", height: "20px", background: "rgba(255,255,255,0.12)" }} />
 
           {/* Nav links */}
-          <div className="flex items-center gap-6">
-            {NAV.map((l) => (
-              <Link key={l.href} href={l.href} className="nav-link">
-                {l.label}
-              </Link>
-            ))}
-          </div>
+          <NavLinks items={NAV} />
 
           {/* Right side badge */}
           <div className="ml-auto hidden md:flex items-center gap-2">

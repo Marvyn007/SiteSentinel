@@ -11,6 +11,9 @@ import {
 import { ReviewStatus, SafetyFinding, Session, Severity } from "@/types";
 import FindingsTable from "@/components/FindingsTable";
 import PipelineStatus from "@/components/PipelineStatus";
+import { getSavedVideoDisplayName } from "@/lib/video-label";
+import { getReviewProgressPercent } from "@/lib/review-progress";
+import { getOverviewFindingNumberMap } from "@/lib/finding-order";
 
 type ViewMode = "overview" | "table" | "camera";
 
@@ -436,6 +439,7 @@ function FindingCard({
   isSelected,
   reviewStatus,
   onSetReview,
+  displayNumber,
 }: {
   f: SafetyFinding;
   videoUrl?: string;
@@ -443,6 +447,7 @@ function FindingCard({
   isSelected: boolean;
   reviewStatus: ReviewStatus;
   onSetReview: (finding: SafetyFinding, status: ReviewStatus) => void;
+  displayNumber?: number;
 }) {
   const [clipOpen, setClipOpen] = useState(false);
   const seekTo = f.clipStartSeconds ?? Math.max(0, f.timestampSeconds - 2);
@@ -466,6 +471,26 @@ function FindingCard({
       <div style={{ padding: "18px 20px" }}>
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            {displayNumber !== undefined && (
+              <span
+                style={{
+                  minWidth: 28,
+                  height: 28,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 999,
+                  background: "#0C1C3E",
+                  color: "#FFFFFF",
+                  fontFamily: "'Barlow Condensed', sans-serif",
+                  fontWeight: 800,
+                  fontSize: "0.82rem",
+                  letterSpacing: "0.04em",
+                }}
+              >
+                {displayNumber}
+              </span>
+            )}
             <span style={{ background: SEV_BG[f.severity], color: SEV_COLOR[f.severity], border: `1px solid ${SEV_BORDER[f.severity]}`, borderRadius: 4, padding: "1px 8px", fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700, fontSize: "0.68rem", letterSpacing: "0.08em" }}>
               {f.severity.toUpperCase()}
             </span>
@@ -546,6 +571,7 @@ function SeveritySection({
   videoUrl,
   reviewById,
   onSetReview,
+  findingNumberById,
 }: {
   severity: Severity;
   findings: SafetyFinding[];
@@ -555,6 +581,7 @@ function SeveritySection({
   videoUrl?: string;
   reviewById: Record<string, ReviewStatus>;
   onSetReview: (finding: SafetyFinding, status: ReviewStatus) => void;
+  findingNumberById?: Record<string, number>;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   if (findings.length === 0) return null;
@@ -579,6 +606,7 @@ function SeveritySection({
               isSelected={selected === f.id}
               reviewStatus={reviewById[f.id] ?? "pending"}
               onSetReview={onSetReview}
+              displayNumber={findingNumberById?.[f.id]}
             />
           ))}
         </div>
@@ -673,8 +701,10 @@ function getSessionReviewSummary(session: Session) {
   return { reviewed, completed, total: findings.length };
 }
 
-function SessionHistoryCard({ session }: { session: Session }) {
+function SessionHistoryCard({ session, index }: { session: Session; index: number }) {
   const summary = getSessionReviewSummary(session);
+  const videoName = getSavedVideoDisplayName(session.videoUrl, index);
+  const progressPercent = getReviewProgressPercent(summary.reviewed, summary.total);
   const statusTone = summary.completed
     ? { bg: "#F0FDF4", color: "#15803D", border: "#BBF7D0", label: "Completed" }
     : { bg: "#FFF7ED", color: "#C2410C", border: "#FDBA74", label: "In Review" };
@@ -703,8 +733,10 @@ function SessionHistoryCard({ session }: { session: Session }) {
           borderRight: `1px solid ${statusTone.border}`,
           padding: "18px 14px",
           display: "flex",
-          alignItems: "flex-start",
-          justifyContent: "center",
+          flexDirection: "column",
+          alignItems: "stretch",
+          justifyContent: "space-between",
+          gap: 14,
         }}
       >
         <span
@@ -720,10 +752,75 @@ function SessionHistoryCard({ session }: { session: Session }) {
             letterSpacing: "0.08em",
             textTransform: "uppercase",
             textAlign: "center",
+            alignSelf: "center",
           }}
         >
           {statusTone.label}
         </span>
+
+        <div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              marginBottom: 8,
+            }}
+          >
+            <span
+              style={{
+                fontFamily: "'DM Sans', sans-serif",
+                fontSize: "0.7rem",
+                fontWeight: 700,
+                color: statusTone.color,
+              }}
+            >
+              Progress
+            </span>
+            <span
+              style={{
+                fontFamily: "'JetBrains Mono', monospace",
+                fontSize: "0.68rem",
+                color: statusTone.color,
+              }}
+            >
+              {summary.reviewed}/{summary.total}
+            </span>
+          </div>
+
+          <div
+            style={{
+              height: 8,
+              borderRadius: 999,
+              background: "#FFFFFF",
+              border: `1px solid ${statusTone.border}`,
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                width: `${progressPercent}%`,
+                height: "100%",
+                background: statusTone.color,
+                transition: "width 0.2s ease",
+              }}
+            />
+          </div>
+
+          <div
+            style={{
+              marginTop: 8,
+              fontFamily: "'DM Sans', sans-serif",
+              fontSize: "0.72rem",
+              color: statusTone.color,
+              lineHeight: 1.4,
+              textAlign: "center",
+            }}
+          >
+            findings reviewed
+          </div>
+        </div>
       </div>
 
       <div style={{ padding: "18px 20px" }}>
@@ -731,7 +828,7 @@ function SessionHistoryCard({ session }: { session: Session }) {
           <div style={{ minWidth: 0 }}>
             <div className="label-tag" style={{ marginBottom: 8 }}>Saved Analysis</div>
             <div style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 800, fontSize: "1.35rem", color: "#0C1C3E", lineHeight: 1 }}>
-              {session.sessionLabel || "Safety Review"}
+              {videoName}
             </div>
             <div style={{ marginTop: 8, fontFamily: "'DM Sans', sans-serif", fontSize: "0.84rem", color: "#6B7280", lineHeight: 1.5 }}>
               {new Date(session.createdAt).toLocaleString()}
@@ -748,15 +845,6 @@ function SessionHistoryCard({ session }: { session: Session }) {
             <span style={{ borderRadius: 999, padding: "4px 10px", background: "#F0FDF4", border: "1px solid #BBF7D0", color: "#15803D", fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700, fontSize: "0.78rem" }}>
               {lowCount} low
             </span>
-          </div>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-          <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "0.84rem", color: "#6B7280" }}>
-            {summary.reviewed}/{summary.total} findings reviewed
-          </div>
-          <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "0.84rem", color: "#8A95A8" }}>
-            {session.videoUrl}
           </div>
         </div>
       </div>
@@ -934,8 +1022,8 @@ function FindingsPageContent() {
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {sessions.map((savedSession) => (
-              <SessionHistoryCard key={savedSession.id} session={savedSession} />
+            {sessions.map((savedSession, index) => (
+              <SessionHistoryCard key={savedSession.id} session={savedSession} index={index} />
             ))}
           </div>
         )}
@@ -963,6 +1051,9 @@ function FindingsPageContent() {
   const low = findings.filter((f) => f.severity === "low");
   const filtered = severityFilter === "all" ? findings : findings.filter((f) => f.severity === severityFilter);
   const cameras = [...new Set(findings.map((f) => f.cameraId).filter(Boolean))];
+  const overviewFindingNumberById = getOverviewFindingNumberMap(
+    findings.map((finding) => ({ id: finding.id, severity: finding.severity }))
+  );
 
   return (
     <div style={{ maxWidth: 1280, margin: "0 auto", padding: "32px 24px 64px", fontFamily: "'DM Sans', sans-serif" }}>
@@ -1131,6 +1222,7 @@ function FindingsPageContent() {
                 videoUrl={session.videoUrl}
                 reviewById={reviewById}
                 onSetReview={persistFindingReview}
+                findingNumberById={overviewFindingNumberById}
               />
             ))
           )}

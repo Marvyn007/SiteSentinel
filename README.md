@@ -4,7 +4,7 @@
 
 ---
 
-![Python](https://img.shields.io/badge/Runtime-Next.js%2016%20%2F%20TypeScript-black?style=flat-square&logo=nextdotjs)
+![Next.js](https://img.shields.io/badge/Runtime-Next.js%2016%20%2F%20TypeScript-black?style=flat-square&logo=nextdotjs)
 ![AWS Bedrock](https://img.shields.io/badge/AWS-Bedrock-FF9900?style=flat-square&logo=amazonaws&logoColor=white)
 ![TwelveLabs](https://img.shields.io/badge/TwelveLabs-Marengo%203.0%20%2B%20Pegasus%201.2-6C47FF?style=flat-square)
 ![S3](https://img.shields.io/badge/Storage-AWS%20S3-569A31?style=flat-square&logo=amazons3&logoColor=white)
@@ -13,118 +13,674 @@
 
 ---
 
-## The Problem
+## Submission Documents
+
+- [Technical Documentation](docs/TECHNICAL_DOCUMENTATION.md) — Architecture, pipeline internals, detection methodology, output schema, error handling, and limitations
+- [Validation Report](docs/VALIDATION_REPORT.md) — Metric definitions, per-category results template, confusion matrix, timestamp accuracy, and validation methodology
+- [Value Brief](docs/VALUE_BRIEF.md) — Operational problem, safety impact, target users, ROI logic, and deployment scenario
+
+---
+
+## Table of Contents
+
+1. [Project Overview](#1-project-overview)
+2. [Challenge Alignment](#2-challenge-alignment)
+3. [Working System](#3-working-system)
+4. [Technical Documentation](#4-technical-documentation)
+5. [Architecture Diagram](#5-architecture-diagram)
+6. [Detection Methodology](#6-detection-methodology)
+7. [Domain Model](#7-domain-model)
+8. [Validation Report](#8-validation-report)
+9. [Value Brief](#9-value-brief)
+10. [Performance](#10-performance)
+11. [Demo Video Checklist](#11-demo-video-checklist)
+12. [Repository Structure](#12-repository-structure)
+13. [Setup and Usage](#13-setup-and-usage)
+14. [Output Schema](#14-output-schema)
+15. [Limitations](#15-limitations)
+16. [Future Improvements](#16-future-improvements)
+17. [Application Routes](#application-routes)
+18. [Disclaimer](#disclaimer)
+
+---
+
+## 1. Project Overview
+
+### The Problem
 
 Manual review of construction site video footage does not scale.
 
 A single camera running eight hours produces footage that no safety team can watch in full — yet a single missed PPE violation or unauthorized zone entry can result in a fatality, an OSHA citation, or both. Safety officers need a way to surface only the moments that matter, with enough context to act immediately.
 
-SiteSentinel AI addresses this gap: it ingests job-site video from S3, runs semantic video search and structured visual reasoning through TwelveLabs models on AWS Bedrock, and returns a ranked, timestamped review queue of likely violations — complete with OSHA citation references, evidence summaries, and recommended corrective actions.
+The construction industry records over 150,000 injuries and 1,000 fatalities annually in the United States. A substantial fraction of these incidents involve PPE non-compliance that would have been observable on video — if anyone had reviewed the footage in time.
+
+### The Solution
+
+SiteSentinel AI ingests job-site video from AWS S3, runs semantic video search and structured visual reasoning through TwelveLabs Marengo 3.0 and Pegasus 1.2 on AWS Bedrock, and returns a ranked, timestamped review queue of likely violations — complete with OSHA citation references, PPE status per worker, evidence summaries, and recommended corrective actions.
 
 The system does not make compliance determinations. It produces a prioritized evidence set for trained safety officers to act on.
 
+Key outputs:
+- Timestamped findings with clip start/end windows for direct video navigation
+- OSHA 29 CFR citation for every violation type
+- Per-finding severity score (high / medium / low)
+- Confidence score blended from semantic search and visual reasoning
+- Site zone classification (Entry, Equipment, Restricted, Excavation, Elevated Work, General)
+- Exportable reports in JSON, CSV, and Markdown formats
+
 ---
 
-## What SiteSentinel Does
+## 2. Challenge Alignment
 
-| Capability | Description |
+**Track 4: Advanced Manufacturing — Problem 1: Construction Safety Monitoring**
+
+| Requirement | How SiteSentinel Satisfies It |
 |---|---|
-| **Semantic video search** | Marengo 3.0 embeds the full video and scores 40+ natural-language safety queries across 8 violation categories to find candidate moments |
-| **Structured visual reasoning** | Pegasus 1.2 inspects each candidate clip and returns a structured JSON finding: violation type, PPE status per item, severity, zone, OSHA citation, evidence summary, and corrective action |
-| **Two-pass full-video analysis** | Parallel Pegasus passes — one for PPE violations, one for environmental/behavioral hazards — merged and deduplicated |
-| **Category-aware deduplication** | Within a category, only the highest-confidence hit within a 7-second window is kept; different violations at the same moment are preserved independently |
-| **OSHA citation mapping** | Every violation type maps to a specific 29 CFR standard (e.g., 1926.100 — Head Protection) |
-| **Site zone classification** | Findings are assigned to zones: Entry Zone, Equipment Zone, Restricted Zone, Excavation Zone, Elevated Work Zone, General Site |
-| **Timestamped evidence export** | Findings exported as JSON, CSV, and Markdown with clip start/end times for video jump navigation |
-| **Mock mode** | Full demo with 10 realistic pre-built findings — no API credentials required |
-| **Precision/recall/F1 calculator** | Built-in validation panel for measuring model accuracy against ground truth |
+| **Industrial video processing** | Accepts S3-hosted construction site video (any duration, any resolution). Supports full HTTPS URLs and `s3://` URIs. Upload flow included for direct file ingestion. |
+| **Safety-event detection** | Detects 17 violation categories: missing PPE items (hardhat, vest, eye/face, gloves, foot, hearing, respiratory protection), fall protection failures, equipment operation hazards, excavation zone violations, restricted area access, electrical hazards, scaffolding violations, housekeeping hazards, and danger zones. |
+| **Severity ranking** | Every finding is assigned a severity level (high / medium / low) based on violation type, contextual risk signals, and Pegasus visual reasoning. The review queue is sorted by severity descending. |
+| **Evidence-based reporting** | Each finding includes a natural-language evidence summary generated by Pegasus, the specific timestamp window, zone assignment, OSHA citation, and recommended corrective action. |
+| **Structured data export** | Findings are exported as JSON (programmatic), CSV (spreadsheet), and Markdown (narrative report). HTML and PDF export are planned (see Section 16). |
 
 ---
 
-## Architecture
+## 3. Working System
 
-```
-S3 Video URI
-     │
-     ▼
-/api/presign ─────────────────────────────────────────────────────────
-     │  Converts s3:// URI → HTTPS presigned URL for video playback
-     ▼
-/api/analyze ─────────────────────────────────────────────────────────
-     │
-     ├── lib/marengo.ts  ──────────────────────────────────────────────
-     │     Async video embedding (Marengo 3.0, StartAsyncInvoke)
-     │     Text embedding per query (Marengo 3.0, InvokeModel)
-     │     Cosine similarity scoring across 40+ safety queries
-     │     Category-aware threshold selection + topK fallback
-     │     Category-aware deduplication (7-second window)
-     │
-     ├── lib/pegasus.ts  ──────────────────────────────────────────────
-     │     Per-clip structured analysis (Pegasus 1.2, InvokeModel)
-     │     Two-pass full-video analysis (PPE + environmental hazards)
-     │     Confidence blending: 65% Pegasus + 35% Marengo
-     │     JSON Schema-constrained output (guaranteed valid JSON)
-     │     Deduplication (same violation type within 15 seconds)
-     │
-     └── lib/storage.ts  ──────────────────────────────────────────────
-           Session persistence (data/sessions.json)
-           Findings sorted by severity
-     │
-     ▼
-/findings ────────────────────────────────────────────────────────────
-     Sortable findings table with video player sync
-     Click any row → seek video to violation timestamp
-     │
-     ├── /api/export?format=json      → sitesentinel-{id}.json
-     ├── /api/export?format=csv       → sitesentinel-{id}.csv
-     └── /api/export?format=markdown  → sitesentinel-{id}.md
-```
+### What the System Does
+
+SiteSentinel AI is a fully functional web application. Given a construction site video, it:
+
+1. Accepts the video as an `s3://` URI, HTTPS URL, or direct upload.
+2. Converts `s3://` URIs to HTTPS presigned URLs for playback and model input.
+3. Runs Marengo 3.0 semantic search across 40+ natural-language safety queries to identify candidate violation moments.
+4. Passes each candidate clip to Pegasus 1.2 for structured visual reasoning — producing a JSON finding with violation type, PPE status, severity, zone, OSHA citation, evidence summary, and corrective action.
+5. Runs two full-video Pegasus passes in parallel (one for PPE, one for environmental/behavioral hazards).
+6. Merges and deduplicates findings, blends confidence scores (65% Pegasus + 35% Marengo), and sorts by severity.
+7. Saves the session to persistent storage (`data/sessions.json` or Supabase).
+8. Presents findings in a synchronized review queue where clicking a row seeks the video to that timestamp.
+9. Provides export in JSON, CSV, and Markdown formats.
+
+A demo mode (`MOCK_MODE=true`) runs the full application with 20 pre-built realistic findings, requiring no API credentials.
+
+### Input Format
+
+| Input Type | Format | Notes |
+|---|---|---|
+| S3 URI | `s3://bucket-name/path/to/video.mp4` | Requires `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` with S3 read access |
+| HTTPS URL | `https://...` | Public or presigned URL; also accepted directly in the URL field |
+| Direct upload | MP4, MOV, AVI, MKV | Uploaded to configured S3 bucket via `/api/upload` |
+
+### Output Artifacts
+
+| Artifact | Format | Contents |
+|---|---|---|
+| `sitesentinel-{sessionId}.json` | JSON array | Full finding schema: all fields including PPE status object, OSHA citation, evidence summary, recommended action |
+| `sitesentinel-{sessionId}.csv` | CSV | Flat rows: id, timestamp, clip window, violation type, severity, confidence, zone, PPE items, evidence, action |
+| `sitesentinel-{sessionId}.md` | Markdown | Narrative report: executive summary, top 5 urgent findings, full findings table, recommended next steps |
+| Session record | `data/sessions.json` | Persisted session including all findings, review state, analysis mode, duration |
+
+### Dashboard and Reporting Capabilities
+
+- `/findings` — sortable violation review queue synchronized with video player; review state tracking (pending / done / needs attention)
+- `/map` — SVG site zone visualization with violation pins per zone; click zone to filter findings
+- `/validation` — built-in precision/recall/F1 calculator with TP/FP/FN input
+- `/` — landing dashboard showing pipeline diagram and latest session summary (total findings, high/medium/low counts)
 
 ---
 
-## Workflow
+## 4. Technical Documentation
+
+### Architecture Overview
+
+SiteSentinel AI is a Next.js 16 application with TypeScript. The frontend and backend run in the same process. AWS Bedrock serves as the inference layer; TwelveLabs models are invoked through the Bedrock API using bearer token authentication. Session state is persisted locally to a JSON file or optionally to Supabase.
+
+### Video Input Flow
+
+1. User provides video source (S3 URI, HTTPS URL, or file upload).
+2. `/api/presign` converts `s3://` URIs to HTTPS presigned URLs using the AWS S3 SDK.
+3. Video is rendered in the browser via a custom `VideoPlayer` component with timeline visualization.
+4. On analysis trigger, the video URL is passed to `/api/analyze` as the `videoUrl` parameter.
+
+### S3 Usage
+
+- **Input video storage**: Videos are read from a configured S3 bucket. The bucket and key are specified as an `s3://` URI.
+- **Marengo async output**: `StartAsyncInvoke` writes embedding results to an S3 prefix configured in `BEDROCK_OUTPUT_S3_URI`. The application polls this prefix for completion, then reads the JSON output.
+- **Video upload**: `/api/upload` accepts multipart form data and writes to the configured S3 bucket.
+
+### Marengo Usage — Semantic Video Search
+
+`lib/marengo.ts` implements the full semantic search pipeline:
+
+1. **Video embedding**: `StartAsyncInvoke` sends the video to Marengo 3.0 for full-video embedding. The operation is polled until complete, and the embedding is fetched from S3.
+2. **Query embedding**: For each of 40+ natural-language safety queries, `InvokeModel` generates a text embedding.
+3. **Cosine similarity scoring**: Each query embedding is compared to the video embedding to produce a similarity score.
+4. **Category-aware thresholds**: Each violation category has a calibrated minimum threshold (0.09 to 0.16). If no query exceeds the threshold, a topK fallback ensures at least the highest-scoring moments are forwarded for Pegasus review.
+5. **Deduplication**: Within the same category, only the highest-confidence hit within a 7-second window is retained. Different categories at the same timestamp are preserved independently.
+
+Query categories and counts:
+
+| Category | Queries | Threshold | topK Fallback |
+|---|---:|---:|---:|
+| Hardhat | 7 | 0.16 | 3 |
+| Safety vest | 6 | 0.16 | 3 |
+| Eye protection | 4 | 0.11 | 2 |
+| Gloves | 3 | 0.10 | 2 |
+| Fall protection | 6 | 0.14 | 3 |
+| Equipment hazard | 6 | 0.15 | 3 |
+| Restricted zone | 4 | 0.14 | 2 |
+| Excavation | 5 | 0.14 | 2 |
+| Foot protection | 3 | 0.09 | 2 |
+| Hearing protection | 2 | 0.09 | 2 |
+| Respiratory protection | 2 | 0.09 | 2 |
+| Electrical hazard | 3 | 0.12 | 2 |
+| Scaffolding | 3 | 0.12 | 2 |
+| Housekeeping | 2 | 0.11 | 2 |
+
+### Pegasus Usage — Structured Visual Reasoning
+
+`lib/pegasus.ts` implements per-clip and full-video analysis:
+
+1. **Per-clip analysis**: For each candidate clip from Marengo, Pegasus 1.2 receives the clip with a JSON Schema-constrained prompt requiring structured output. The schema enforces valid JSON with all required fields.
+2. **Two-pass full-video analysis**: Two independent Pegasus invocations run in parallel — Pass 1 targets PPE violations (per-worker chain-of-thought reasoning), Pass 2 targets environmental and behavioral hazards (zones, equipment, electrical, excavation, scaffolding).
+3. **Confidence blending**: Final confidence = 0.65 × Pegasus score + 0.35 × Marengo score.
+4. **Safety-critical bias**: Findings with Pegasus confidence 0.40–0.60 are preserved as `unclear` rather than discarded; false negatives are considered more costly than false positives in a safety context.
+5. **Deduplication**: Same violation type within a 15-second window retains only the highest-confidence instance.
+
+### Finding Generation Logic
+
+Findings are produced by merging Pegasus per-clip results and Pegasus full-video results, then deduplicating by `(violationType, timestampSeconds)` within a 15-second window. The merged list is sorted by severity (high → medium → low), then by confidence descending within each severity band.
+
+### Severity Scoring Logic
+
+Severity is assigned by Pegasus based on:
+- Violation type (fall protection and equipment hazards default to high)
+- Contextual risk signals from the clip (proximity to active machinery, height, restricted zone)
+- PPE absence severity (hardhat and vest missing = high; gloves missing alone = medium or low)
+- Pegasus chain-of-thought reasoning output
+
+### Export / Report Generation Flow
+
+`/api/export` accepts `?format=json|csv|markdown` and an optional `sessionId`. It reads the session from storage, maps findings to the requested format, and returns the file as a download attachment.
+
+- **JSON**: `JSON.stringify` of the full `SafetyFinding[]` array.
+- **CSV**: Header row followed by one row per finding, with PPE status fields flattened.
+- **Markdown**: Generated narrative with summary statistics, top 5 high/medium findings as a prioritized list, full findings table, and recommended next steps section.
+
+### Error Handling and Known Limitations
+
+- Bearer token expiry is checked before invoking Bedrock; expired tokens produce an early error with a remediation message.
+- Temporary AWS credentials (ASIA keys) require `AWS_SESSION_TOKEN`; the application validates this before invoking S3.
+- Marengo async polling has a configurable timeout; videos that fail to embed within the timeout window produce a partial result from the Pegasus full-video passes only.
+- If Pegasus returns malformed JSON (rare), the finding is discarded rather than parsed partially.
+- The application auto-downgrades to mock mode if model IDs are missing from environment configuration.
+
+---
+
+## 5. Architecture Diagram
 
 ```mermaid
 flowchart TD
-    A["S3 Video URI"] --> B["/api/presign — Generate HTTPS presigned URL"]
-    B --> C["/api/analyze"]
-    C --> D["Marengo 3.0 — Async video embedding (StartAsyncInvoke)"]
-    D --> E["Marengo 3.0 — Text embedding per query (InvokeModel x40+)"]
-    E --> F["Cosine similarity scoring — category-aware threshold and topK"]
-    F --> G["Candidate clip list — category-aware dedup"]
-    G --> H["Pegasus 1.2 — per-clip structured analysis (JSON Schema output)"]
-    H --> I["Confidence blend — 65% Pegasus + 35% Marengo"]
-    I --> J["Full-video Pegasus — two parallel passes (PPE + environmental)"]
-    J --> K["Merge and deduplicate — sort by severity"]
-    K --> L["Session saved to data/sessions.json"]
-    L --> M["/findings — Review queue"]
-    M --> N["Export: JSON / CSV / Markdown"]
-    M --> O["/map — SVG site map"]
-    M --> P["/validation — Precision / Recall / F1"]
+    A["S3 Video URI or HTTPS URL"] --> B["/api/presign\nConvert s3:// → HTTPS presigned URL"]
+    B --> C["Video Player\nConfirm playback before analysis"]
+    C --> D["/api/analyze\nOrchestration entry point"]
+
+    D --> E["lib/marengo.ts\nStartAsyncInvoke — full-video embedding\nInvokeModel × 40+ — text query embeddings\nCosine similarity scoring\nCategory-aware threshold + topK fallback\nDeduplication: 7-second window per category"]
+    E --> F["Candidate clip list\nTimestamp + category + Marengo confidence"]
+
+    D --> G["lib/pegasus.ts — Pass 1 (PPE)\nPer-worker chain-of-thought\nJSON Schema-constrained output"]
+    D --> H["lib/pegasus.ts — Pass 2 (Environmental)\nHazard zones, equipment, electrical\nJSON Schema-constrained output"]
+
+    F --> I["lib/pegasus.ts — Per-clip analysis\nStructured JSON finding per candidate clip"]
+    I --> J["Confidence blend\n65% Pegasus + 35% Marengo"]
+    G --> K["Merge and deduplicate\nSame violation type within 15 seconds\nSort by severity"]
+    H --> K
+    J --> K
+
+    K --> L["lib/storage.ts\nSave to data/sessions.json\n(or Supabase if configured)"]
+
+    L --> M["/findings\nSortable review queue\nVideo player synchronized to timestamps\nReview state tracking"]
+    L --> N["/map\nSVG site zone visualization\nViolation pins per zone"]
+    L --> O["/validation\nTP / FP / FN input\nPrecision / Recall / F1 calculator"]
+
+    M --> P["/api/export?format=json\nsitesentinel-{id}.json"]
+    M --> Q["/api/export?format=csv\nsitesentinel-{id}.csv"]
+    M --> R["/api/export?format=markdown\nsitesentinel-{id}.md"]
+
+    P --> S["Safety Officer Review"]
+    Q --> S
+    R --> S
+    N --> S
+    O --> S
 ```
 
 ---
 
-## Detection Categories
+## 6. Detection Methodology
 
-| Category | OSHA Reference | Severity Range |
-|---|---|---|
-| Missing hardhat | 29 CFR 1926.100 — Head Protection | High / Medium |
-| Missing safety vest | 29 CFR 1926.201 — High-Visibility Apparel | High / Medium |
-| Missing eye protection | 29 CFR 1926.102 — Eye and Face Protection | Medium / Low |
-| Missing gloves | 29 CFR 1926.28 — Personal Protective Equipment | Medium / Low |
-| Missing fall protection | 29 CFR 1926.502 — Fall Protection Systems | High |
-| Working at height without protection | 29 CFR 1926.502 — Fall Protection (6 ft rule) | High / Medium |
-| Equipment operation hazard | 29 CFR 1926.602 — Material Handling Equipment | High |
-| Excavation zone violation | 29 CFR 1926.651 — Excavation Safety | High / Medium |
-| Restricted area access | 29 CFR 1926.200 — Accident Prevention Signs | High / Medium |
-| Danger zone | 29 CFR 1926.200 — Danger Area Controls | High / Medium |
+| Detection Category | Visual Pattern | Model / Step | Output Field | Severity Logic |
+|---|---|---|---|---|
+| Missing hardhat | Worker head visible, no hard hat present | Marengo (query) + Pegasus (per-clip) | `violationType`, `ppeStatus.hardhat` | High if near machinery; medium otherwise |
+| Missing safety vest | Worker torso visible, no high-vis vest | Marengo (query) + Pegasus (per-clip) | `violationType`, `ppeStatus.safetyVest` | High if active work zone; medium otherwise |
+| Missing eye protection | Close work, no goggles or face shield visible | Marengo (query) + Pegasus (per-clip) | `violationType`, `ppeStatus.eyeProtection` | Medium / Low |
+| Missing gloves | Hand work, no gloves visible | Marengo (query) + Pegasus (per-clip) | `violationType`, `ppeStatus.gloves` | Medium / Low |
+| Missing fall protection | Worker at height, no harness or guardrail | Marengo (query) + Pegasus (two-pass) | `violationType`, `ppeStatus.fallProtection` | High |
+| Working at height without protection | Elevated position, no visible anchor or harness | Marengo (query) + Pegasus (per-clip) | `violationType`, `ppeStatus.fallProtection` | High / Medium |
+| Missing foot protection | Worker on active site, no safety boots visible | Marengo (query) + Pegasus (per-clip) | `violationType`, `ppeStatus.footProtection` | Medium / Low |
+| Missing hearing protection | High-noise environment, no earmuffs/plugs visible | Marengo (query) + Pegasus (per-clip) | `violationType`, `ppeStatus.hearingProtection` | Low |
+| Missing respiratory protection | Dust/fume environment, no respirator visible | Marengo (query) + Pegasus (per-clip) | `violationType`, `ppeStatus.respiratoryProtection` | Medium / Low |
+| Equipment operation hazard | Worker within strike/crush zone of active machinery | Marengo (query) + Pegasus (two-pass) | `violationType`, `unsafeContext` | High |
+| Excavation zone violation | Worker in or near open excavation without protection | Marengo (query) + Pegasus (two-pass) | `violationType`, `zone` | High / Medium |
+| Restricted area access | Entry into marked restricted zone | Marengo (query) + Pegasus (two-pass) | `violationType`, `zone` | High / Medium |
+| Electrical hazard | Proximity to live electrical equipment | Marengo (query) + Pegasus (two-pass) | `violationType` | High |
+| Scaffolding violation | Improper scaffold use, missing fall protection on scaffold | Marengo (query) + Pegasus (two-pass) | `violationType` | High / Medium |
+| Housekeeping hazard | Blocked egress, tripping hazards, material storage violations | Marengo (query) + Pegasus (two-pass) | `violationType` | Medium / Low |
+| Danger zone | Worker in clearly marked danger area | Marengo (query) + Pegasus (two-pass) | `violationType`, `zone` | High / Medium |
+| Unclear | Marengo candidate could not be confidently classified | Pegasus (low confidence, 0.40–0.60) | `violationType` = "Unclear" | Medium (safety-critical bias) |
+
+OSHA citation mapping is maintained in `types/index.ts` (`OSHA_CITATIONS` constant) and attached to every finding at generation time.
 
 ---
 
-## Output Schema
+## 7. Domain Model
 
-Each finding returned by the analysis pipeline conforms to this structure:
+### What Normal Construction Activity Looks Like
+
+Normal construction activity in this system's context is any video segment where workers are operating within designated zones, wearing required PPE for their task and zone, maintaining safe distances from equipment and excavations, and not entering restricted areas. The system does not flag activity unless a specific safety signal is detected.
+
+### What Unsafe Activity Means in This Project
+
+Unsafe activity is defined by OSHA 29 CFR 1926 standards and encoded into the detection query set. It includes:
+- Any worker visible without required PPE for the observable task or zone
+- Any person within a danger radius of active heavy equipment
+- Any unprotected person at elevation (above 6 feet per OSHA 1926.502)
+- Any entry into a marked restricted or excavation zone without visible authorization or protection
+- Environmental conditions that create hazard exposure (electrical proximity, unguarded openings)
+
+### Why Context Matters
+
+A worker without a hardhat inside a site office trailer is not a violation. A worker without a hardhat within arm's reach of an active excavator is a serious one. Pegasus visual reasoning is prompted to reason about the surrounding context — task type, proximity to hazards, zone type, and equipment activity — before assigning severity. This context-awareness is implemented in the Pegasus prompt design rather than as a rule engine.
+
+The system uses a two-pass architecture because PPE violations require per-worker reasoning (checking each visible person independently), while environmental hazards require scene-level reasoning (assessing zone conditions, equipment activity, and spatial relationships that may not be worker-specific).
+
+### Facial Recognition Policy
+
+SiteSentinel AI does not identify, track, or record individual workers. Workers are not named, uniquely tagged, or tracked across clips. The system analyzes observable safety compliance signals — PPE presence, zone compliance, spatial proximity to hazards — and produces findings about those signals, not about individuals.
+
+This design choice reduces privacy exposure, eliminates biometric data collection risk, and focuses the tool on its actual purpose: surfacing safety conditions for corrective action, not monitoring workers as individuals.
+
+---
+
+## 8. Validation Report
+
+### Overview
+
+The `/validation` route provides a manual precision/recall/F1 calculator for evaluating model output quality against ground truth annotations. To use it, a reviewer watches the same video, annotates ground truth events, and enters TP/FP/FN counts to compute metrics.
+
+No automated validation run has been completed against a labeled test set at submission time. The section below provides the full methodology and template for post-submission validation.
+
+### Test Set Description
+
+A valid validation set for SiteSentinel AI should include:
+- At least 20 distinct construction site video clips (recommended: 30+)
+- At least one example per violation category
+- Ground truth annotations: timestamp (±10 seconds acceptable), violation type, severity, and zone
+- Mix of severity levels: at least 5 high, 5 medium, 5 low
+- Mix of camera conditions: overhead, angled, indoor, outdoor, day, overcast
+
+### Ground Truth Labeling Approach
+
+Ground truth is labeled by a qualified safety reviewer watching each video and recording:
+- Timestamp of each observable violation
+- Violation type (matching `ViolationType` from `types/index.ts`)
+- Expected severity based on OSHA guidance
+- Site zone if discernible from camera angle
+
+A finding is counted as a True Positive if:
+- The violation type matches (or is a reasonable synonym)
+- The detected timestamp falls within ±10 seconds of the ground truth timestamp
+
+### Metric Formulas
+
+```
+Precision  = TP / (TP + FP)
+Recall     = TP / (TP + FN)
+F1         = 2 × (Precision × Recall) / (Precision + Recall)
+```
+
+### Per-Category Validation Table
+
+*Fill in after running the system on a labeled test set. All values are TBD pending validation.*
+
+| Category | Ground Truth Events | Detected Events | True Positives | False Positives | False Negatives | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Missing hardhat | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| Missing safety vest | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| Missing eye protection | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| Missing gloves | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| Missing fall protection | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| Equipment operation hazard | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| Excavation zone violation | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| Restricted area access | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| Electrical hazard | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| Scaffolding violation | TBD | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| **Overall** | **TBD** | **TBD** | **TBD** | **TBD** | **TBD** | **TBD** | **TBD** | **TBD** |
+
+### Confusion Matrix Template
+
+```
+                     Predicted Positive   Predicted Negative
+Actual Positive            TP                   FN
+Actual Negative            FP                   TN
+```
+
+*Populate after labeled validation run.*
+
+### Timestamp Accuracy
+
+- Acceptable window: ±10 seconds from ground truth event
+- Metric: Mean Absolute Timestamp Error (MATE) in seconds
+
+| Statistic | Value |
+|---|---|
+| MATE (seconds) | TBD |
+| % within ±5 seconds | TBD |
+| % within ±10 seconds | TBD |
+
+### False Positive Analysis
+
+The primary sources of expected false positives are:
+- **Unclear PPE in distant shots**: Worker PPE cannot be resolved at distance; Marengo query hits a moment, Pegasus reports `unclear`, finding is preserved with reduced confidence.
+- **Camera angle occlusion**: PPE may be present but not visible from camera angle; leads to false `missing` classification.
+- **Similar activity patterns**: Non-violation activities that semantically resemble violation queries (e.g., a worker picking up a hardhat matches "worker without hardhat" momentarily).
+
+The safety-critical bias in the Pegasus prompt intentionally accepts some false positives to minimize false negatives. This tradeoff is appropriate for safety tooling and is disclosed in the output (confidence scores and evidence summaries allow reviewers to dismiss low-confidence findings quickly).
+
+### How to Run Validation
+
+1. Prepare a labeled video clip set with ground truth annotations in CSV format.
+2. Run SiteSentinel AI on each clip.
+3. Compare detected findings to ground truth using the ±10-second window rule.
+4. Count TP, FP, FN per category.
+5. Enter counts into the `/validation` calculator to compute precision, recall, and F1.
+6. Export results as CSV for documentation.
+
+---
+
+## 9. Value Brief
+
+### Operational Problem
+
+Construction safety officers cannot review all recorded footage. Most sites run multiple cameras continuously. At 8 hours per camera per day, a 4-camera site produces 32 hours of footage daily — far beyond any team's review capacity. As a result, most footage is never watched, and PPE violations are caught reactively after an incident rather than proactively before one.
+
+### Safety Impact
+
+- OSHA estimates that PPE-related violations account for a significant share of construction fatalities and injuries each year.
+- Falls, struck-by incidents, and electrical contacts — all detectable categories in SiteSentinel AI — are four of the five leading causes of construction deaths (OSHA "Fatal Four").
+- Early detection of a single fall protection violation can prevent a fatality. The cost of a single construction fatality, including workers' compensation, OSHA penalties, litigation, and project delays, routinely exceeds $1 million.
+
+### Time Savings
+
+- **Manual review**: A safety officer reviewing 8 hours of footage at 2x speed spends 4 hours per camera per day.
+- **SiteSentinel review**: An officer reviews a ranked list of flagged violations — typically 5–25 findings per hour of footage — and watches only the relevant clips.
+
+*Example estimate (illustrative, not validated):* If a site produces 8 hours of footage per day across 4 cameras, and the system reduces review time from 4 hours per camera to 30 minutes of findings triage, the daily time saving is approximately 14 hours per safety officer per site.
+
+### OSHA / Compliance Relevance
+
+Each finding includes the specific 29 CFR 1926 citation relevant to the violation. This directly supports:
+- Pre-inspection documentation
+- Corrective action tracking
+- Toolbox talk evidence for repeat violations
+- Incident investigation with timestamped video evidence
+
+### Manual Review Reduction Estimate
+
+*Example estimate (not validated):* Assuming 90% of footage contains no violations and the system correctly identifies the 10% of footage containing them, a safety officer's review burden drops from 32 hours to approximately 3–5 hours of targeted review per day per 4-camera site.
+
+### ROI Logic
+
+- Avoided OSHA citations: First-time PPE violations carry penalties from $1,000 to $15,625 per violation.
+- Avoided incident costs: A non-fatal lost-time injury averages $38,000 in direct costs.
+- Insurance premium effects: Demonstrated safety monitoring programs support lower EMR (Experience Modification Rate) and reduced workers' compensation premiums.
+
+### Target Users
+
+| User Type | Use Case |
+|---|---|
+| Safety officers | Daily violation triage, corrective action documentation |
+| Construction project managers | Site compliance oversight, subcontractor accountability |
+| General contractors | Multi-site compliance program support |
+| Facility / owner representatives | Independent safety verification on managed projects |
+| Safety auditors | Pre-inspection evidence collection and OSHA documentation |
+
+### Deployment Value
+
+SiteSentinel AI runs as a web application accessible from any device. It requires only a browser, an AWS account with Bedrock access, and a video source. No on-site hardware beyond existing cameras is required. Videos can be analyzed in batch at any cadence — end of shift, end of day, or on-demand following a near-miss.
+
+---
+
+## 10. Performance
+
+### Processing Pipeline Timing
+
+| Stage | Expected Duration | Notes |
+|---|---|---|
+| S3 presign | < 1 second | Single S3 API call |
+| Marengo async embedding | 30–120 seconds | Scales with video duration; polling interval configurable |
+| Marengo query scoring (40+ queries) | 10–30 seconds | Parallel `InvokeModel` calls |
+| Pegasus per-clip analysis | 5–15 seconds per clip | Parallel invocations for candidate clips |
+| Pegasus full-video two-pass | 15–45 seconds | Two parallel full-video Pegasus calls |
+| Merge, dedup, sort | < 1 second | In-memory operations |
+| Session save | < 1 second | Local JSON write or Supabase upsert |
+
+*Durations above are estimates based on Bedrock API behavior and scale with video length and clip count. Actual timing has not been formally benchmarked.*
+
+### Throughput
+
+| Metric | Value |
+|---|---|
+| Videos processed per analysis session | 1 |
+| Maximum video duration tested | TBD |
+| Parallel Pegasus clip invocations | Up to ~10 concurrent |
+| Findings generated per hour of footage (demo set) | ~20 |
+
+### Latency Characteristics
+
+- The pipeline is not real-time. Analysis is batch — submit video, wait for results.
+- Marengo async embedding is the dominant latency contributor for longer videos.
+- Pegasus per-clip analysis scales with the number of candidate clips found by Marengo. Videos with many candidate moments will take longer.
+- Server-sent events (`/api/stream`) provide real-time progress feedback during analysis so users see step-by-step progress rather than a blank wait screen.
+
+### Demo Mode Performance
+
+- Demo mode (`MOCK_MODE=true`) returns 20 pre-built findings instantaneously.
+- No API calls are made. No Bedrock latency.
+- Suitable for UI demonstrations and testing without AWS credentials.
+
+---
+
+## 11. Demo Video Checklist
+
+The demo video should be 3–5 minutes. Use this checklist to ensure all required elements are shown:
+
+- [ ] Show the input: open `/analyze` and load a construction site video from S3 or direct URL
+- [ ] Show video playback confirmation before triggering analysis
+- [ ] Trigger analysis and show the 4-step pipeline progress stepper (Loading → Searching → Analyzing → Complete) in real time
+- [ ] Show the `/findings` review queue after analysis completes — display violation list sorted by severity
+- [ ] Click at least one high-severity finding to demonstrate video player synchronization (video seeks to the violation timestamp)
+- [ ] Show severity ranking — demonstrate that high-severity findings appear before medium and low
+- [ ] Show the evidence summary and OSHA citation for at least one finding
+- [ ] Show the `/map` zone visualization with violation pins
+- [ ] Export the session — show at least JSON and CSV download
+- [ ] Show the `/validation` panel and enter example TP/FP/FN values to demonstrate the precision/recall/F1 calculator
+- [ ] (Optional) Show mock mode: `MOCK_MODE=true` for a no-credentials demo run
+
+---
+
+## 12. Repository Structure
+
+```
+sitesentinel-ai/
+├── app/
+│   ├── page.tsx                     # Dashboard: pipeline diagram, latest session summary
+│   ├── layout.tsx                   # Root layout: navigation, footer, global styles
+│   ├── NavLinks.tsx                 # Navigation component
+│   ├── analyze/
+│   │   └── page.tsx                 # Video input, analysis trigger, progress stepper
+│   ├── findings/
+│   │   └── page.tsx                 # Findings review queue with video player sync
+│   ├── map/
+│   │   └── page.tsx                 # SVG site zone map with violation pins
+│   ├── validation/
+│   │   └── page.tsx                 # TP/FP/FN input, precision/recall/F1 calculator
+│   └── api/
+│       ├── analyze/route.ts         # Main orchestration: Marengo → Pegasus → save
+│       ├── presign/route.ts         # s3:// URI → HTTPS presigned URL
+│       ├── export/route.ts          # JSON / CSV / Markdown export
+│       ├── stream/route.ts          # Server-sent events: pipeline progress
+│       ├── demo/route.ts            # Mock session endpoint
+│       ├── upload/route.ts          # S3 video upload handler
+│       ├── fetch-video/route.ts     # Video proxy fallback
+│       └── sessions/
+│           ├── route.ts             # Session list and create
+│           ├── latest/route.ts      # Latest session fetch
+│           └── [id]/route.ts        # Session by ID
+├── components/
+│   ├── FindingsTable.tsx            # Sortable findings table
+│   ├── VideoPlayer.tsx              # Custom player with timeline and highlight window
+│   ├── PipelineStatus.tsx           # 4-step progress stepper
+│   ├── SiteMap.tsx                  # SVG zone visualization
+│   ├── ValidationPanel.tsx          # Metric calculator UI
+│   ├── ErrorModal.tsx               # Error dialog
+│   └── ui/                          # shadcn/ui primitives
+├── lib/
+│   ├── bedrock.ts                   # AWS Bedrock client, bearer token handling
+│   ├── marengo.ts                   # Semantic search: 40+ queries, cosine scoring, dedup
+│   ├── pegasus.ts                   # Structured analysis: per-clip + two-pass full-video
+│   ├── storage.ts                   # Session persistence (JSON file + Supabase)
+│   ├── mock.ts                      # 20 realistic pre-built demo findings
+│   ├── navigation.ts                # Navigation helpers
+│   ├── review-progress.ts           # Review state tracking
+│   ├── video-label.ts               # Video display name resolver
+│   └── utils.ts                     # Shared utilities
+├── types/
+│   └── index.ts                     # SafetyFinding, Session, ViolationType, OSHA_CITATIONS
+├── __tests__/
+│   ├── mock.test.ts                 # Mock data shape and coverage validation
+│   ├── storage.test.ts              # Session CRUD tests
+│   ├── helpers.test.ts              # Deduplication and utility tests
+│   ├── navigation.test.ts           # Navigation logic tests
+│   ├── review-progress.test.ts      # Review state tests
+│   └── video-label.test.ts          # Video label tests
+├── data/
+│   └── sessions.json                # Local session storage
+├── supabase/                        # Supabase schema and migrations
+├── twelvelabs-bedrock-workshop.ipynb  # Reference notebook (TwelveLabs Bedrock API)
+├── .env.example                     # Environment variable template
+├── next.config.ts                   # Next.js configuration
+├── jest.config.ts                   # Jest test configuration
+├── tsconfig.json                    # TypeScript configuration
+└── package.json                     # Dependencies
+```
+
+---
+
+## 13. Setup and Usage
+
+### Prerequisites
+
+- Node.js 18 or later
+- AWS account with AWS Bedrock access (TwelveLabs Marengo and Pegasus models enabled in your region)
+- S3 bucket for video storage and Marengo async output
+- TwelveLabs bearer token (from the TwelveLabs dashboard or Bedrock marketplace subscription)
+
+### 1. Clone and Install
+
+```bash
+git clone <repo-url>
+cd sitesentinel-ai
+npm install
+```
+
+### 2. Configure Environment
+
+```bash
+cp .env.example .env.local
+```
+
+Edit `.env.local` with your values:
+
+| Variable | Required | Description |
+|---|---|---|
+| `AWS_ACCESS_KEY_ID` | Yes | AWS IAM access key |
+| `AWS_SECRET_ACCESS_KEY` | Yes | AWS IAM secret key |
+| `AWS_SESSION_TOKEN` | If using temporary credentials | Required for ASIA-prefixed keys |
+| `AWS_REGION` | Yes | Bedrock region (default: `us-east-1`) |
+| `AWS_BEARER_TOKEN_BEDROCK` | Yes | TwelveLabs bearer token |
+| `BEDROCK_MARENGO_MODEL_ID` | Yes | Marengo inference profile ID (e.g. `us.twelvelabs.marengo-retrieval-2-7:1`) |
+| `BEDROCK_PEGASUS_MODEL_ID` | Yes | Pegasus model ID (e.g. `twelvelabs.pegasus-1-1:1`) |
+| `BEDROCK_OUTPUT_S3_URI` | Yes | S3 URI prefix for Marengo async output (e.g. `s3://my-bucket/marengo-output/`) |
+| `S3_BUCKET` | Optional | Default video S3 URI pre-populated in the analyze form |
+| `NEXT_PUBLIC_SUPABASE_URL` | Optional | Supabase project URL for remote session storage |
+| `SUPABASE_SERVICE_ROLE_KEY` | Optional | Supabase service role key |
+| `MOCK_MODE` | Optional | Set `true` to bypass Bedrock and use built-in demo findings |
+
+> **Note on model IDs:** Marengo async video embedding (`StartAsyncInvoke`) requires the base model ID without a regional prefix. Marengo text embedding (`InvokeModel`) requires the inference profile ID with a regional prefix. The application handles this automatically — configure both in your environment.
+
+### 3. Obtain a TwelveLabs Bearer Token
+
+1. Sign in at the TwelveLabs Dashboard.
+2. Navigate to **API Keys** and create a new key.
+3. Copy the key into `AWS_BEARER_TOKEN_BEDROCK` in `.env.local`.
+
+### 4. Run the Development Server
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+### 5. Analyze a Video
+
+1. Navigate to `/analyze`.
+2. Paste a full `s3://` URI or HTTPS video URL, or use the upload tab to drag and drop a file.
+3. Click **Load Video** to confirm playback.
+4. Click **Analyze Video** and watch the pipeline progress stepper.
+5. When analysis completes, you are redirected to `/findings`.
+
+### 6. Run in Mock / Demo Mode
+
+No AWS credentials or Bedrock access required:
+
+```bash
+MOCK_MODE=true npm run dev
+```
+
+The system runs with 20 pre-built findings covering all violation types, severity levels, and zones. Analysis completes instantly.
+
+### 7. Run Tests
+
+```bash
+npm test
+# or
+npx jest
+```
+
+Tests cover mock data shape and coverage, session CRUD, deduplication logic, navigation helpers, review state management, and video label resolution.
+
+### 8. View Outputs
+
+- `/findings` — violation review queue
+- `/map` — SVG site zone visualization
+- `/validation` — precision/recall/F1 calculator
+- Export buttons on `/findings` — download JSON, CSV, or Markdown
+
+---
+
+## 14. Output Schema
+
+Each finding produced by the analysis pipeline conforms to the following structure:
 
 ```json
 {
@@ -134,6 +690,7 @@ Each finding returned by the analysis pipeline conforms to this structure:
   "clipStart": "00:01:10",
   "clipStartSeconds": 70,
   "clipEnd": "00:01:20",
+  "clipEndSeconds": 80,
   "violationType": "Missing hardhat",
   "oshaCitation": "OSHA 29 CFR 1926.100 — Head Protection",
   "ppeStatus": {
@@ -141,100 +698,91 @@ Each finding returned by the analysis pipeline conforms to this structure:
     "safetyVest": "present",
     "eyeProtection": "unclear",
     "fallProtection": "unclear",
-    "gloves": "unclear"
+    "gloves": "unclear",
+    "footProtection": "unclear",
+    "hearingProtection": "unclear",
+    "respiratoryProtection": "unclear"
   },
   "unsafeContext": "near_heavy_equipment",
   "severity": "high",
-  "confidence": 0.91,
+  "confidence": 0.87,
   "zone": "Equipment Zone",
   "evidenceSummary": "Worker operating near an active excavator without head protection visible at any point during the clip.",
-  "recommendedAction": "Stop work order for this worker until hardhat is confirmed worn. Check Equipment Zone access log."
+  "recommendedAction": "Issue stop-work for this worker until hardhat compliance is confirmed. Review Equipment Zone access controls.",
+  "model_reasoning": "Pass 1 (PPE): Worker visible in foreground, hardhat absent. Marengo query 'worker without hard hat near machinery' scored 0.74. Severity elevated due to active excavator in background."
 }
 ```
 
----
+### PPE Status Values
 
-## Setup
+Each PPE field in `ppeStatus` takes one of three values:
 
-### 1. Clone and install
-
-```bash
-git clone <repo-url>
-cd sitesentinel-ai
-npm install
-```
-
-### 2. Configure environment
-
-```bash
-cp .env.example .env.local
-```
-
-Edit `.env.local`:
-
-| Variable | Description |
+| Value | Meaning |
 |---|---|
-| `AWS_ACCESS_KEY_ID` | AWS IAM access key |
-| `AWS_SECRET_ACCESS_KEY` | AWS IAM secret key |
-| `AWS_REGION` | Bedrock region (default: `us-east-1`) |
-| `AWS_ACCOUNT_ID` | AWS account ID (required for S3 bucket owner validation) |
-| `AWS_BEARER_TOKEN_BEDROCK` | TwelveLabs bearer token from TwelveLabs dashboard |
-| `BEDROCK_MARENGO_MODEL_ID` | Marengo inference profile ID (e.g. `us.twelvelabs.marengo-retrieval-2-7:1`) |
-| `BEDROCK_PEGASUS_MODEL_ID` | Pegasus model ID (e.g. `twelvelabs.pegasus-1-1:1`) |
-| `BEDROCK_OUTPUT_S3_URI` | S3 URI prefix for Marengo async output (required for video embedding) |
-| `S3_BUCKET` | Full `s3://` URI of the video to analyze |
-| `MOCK_MODE` | Set `true` to bypass Bedrock and use built-in demo findings |
+| `present` | PPE item is visibly worn and confirmed |
+| `missing` | PPE item is required for this context and not visible |
+| `unclear` | Camera angle, distance, or occlusion prevents confirmation |
 
-> **Note on model IDs:** Marengo async video embedding (`StartAsyncInvoke`) requires the base model ID without regional prefix. Marengo text embedding (`InvokeModel`) requires the inference profile ID with regional prefix. The application handles this split automatically.
+### Violation Types
 
-### 3. Obtain a TwelveLabs bearer token
+All violation types used in the `violationType` field are defined in `types/index.ts` as the `ViolationType` union. Current values:
 
-1. Sign in at [TwelveLabs Dashboard](https://dashboard.twelvelabs.io)
-2. Navigate to **API Keys** → **Create API Key**
-3. Copy the key into `AWS_BEARER_TOKEN_BEDROCK`
-
-### 4. Run the development server
-
-```bash
-npm run dev
 ```
-
-Open [http://localhost:3000](http://localhost:3000).
+Missing hardhat
+Missing safety vest
+Missing eye protection
+Missing gloves
+Missing fall protection
+Missing foot protection
+Missing hearing protection
+Missing respiratory protection
+Working at height without protection
+Excavation zone violation
+Restricted area access
+Equipment operation hazard
+Electrical hazard
+Scaffolding violation
+Housekeeping hazard
+Danger zone
+Unclear
+```
 
 ---
 
-## Usage
+## 15. Limitations
 
-### Production analysis (live Bedrock)
+| Limitation | Description |
+|---|---|
+| **Occlusion** | PPE status is reported as `unclear` when a worker is partially occluded by equipment, vehicles, or other workers. Findings are preserved for human review rather than discarded. |
+| **Lighting variance** | Poor lighting, backlighting, or low-visibility conditions reduce Marengo embedding quality and Pegasus visual accuracy. Findings in these conditions will have lower confidence scores. |
+| **Camera angle dependency** | Overhead, wide-angle, or very distant cameras may not resolve individual PPE items. Close-up or side-angle cameras produce more accurate per-item PPE classification. |
+| **Low-resolution footage** | Compressed or low-resolution video degrades model accuracy. The system does not enhance or upscale input. |
+| **PPE visibility issues** | Harnesses and fall protection anchors are particularly difficult to confirm visually; this category will have higher false negative rates than hardhat or vest detection. |
+| **Context-dependent safety rules** | The system applies standard OSHA 29 CFR 1926 defaults. Site-specific PPE policies (e.g., gloves not required in certain zones) are not configurable in the current version. |
+| **False positives** | The Pegasus prompt intentionally preserves uncertain findings (confidence 0.40–0.60) rather than discarding them. This produces some false positives that a reviewer can dismiss. |
+| **No facial recognition** | Workers are not individually identified or tracked. The same worker may appear in multiple findings across different timestamps. No biometric data is collected or stored. |
+| **No real-time processing** | Analysis is triggered per video session. Live stream monitoring is not supported in the current version. |
+| **Bedrock async latency** | Marengo video embedding via `StartAsyncInvoke` involves polling latency that scales with video duration. Long videos will have proportionally longer analysis times. |
+| **Single video per session** | Each analysis session processes one video. Multi-camera correlation across concurrent sessions is not automated in the current version. |
 
-1. Navigate to [/analyze](http://localhost:3000/analyze)
-2. Paste a full `s3://` URI or HTTPS video URL
-3. Click **Load Video** to confirm the video loads
-4. Click **Analyze Video** — the pipeline progress stepper shows:
-   - **Loading** → presign and validate video source
-   - **Searching** → Marengo embedding + semantic scoring
-   - **Analyzing** → Pegasus per-clip and full-video passes
-   - **Complete** → redirect to findings
-5. Review the findings table — click any row to seek the video to that timestamp
-6. Export the session via **JSON**, **CSV**, or **Markdown**
+---
 
-### Mock / demo mode (no credentials required)
+## 16. Future Improvements
 
-```bash
-MOCK_MODE=true npm run dev
-```
-
-Demo findings cover 10 realistic violations across all severity levels and zone types, proportionally distributed across the video duration.
-
-### Run tests
-
-```bash
-npm test
-# or
-npx jest
-```
-
-Tests cover: mock data shape validation, storage CRUD, and hit deduplication logic.
+| Improvement | Description |
+|---|---|
+| **Evidence clip extraction** | Automatically trim and export the flagged video segment as a standalone clip file, attached directly to the finding record. |
+| **PDF report export** | Formatted PDF safety report for regulatory documentation, incident records, and subcontractor accountability. |
+| **HTML report export** | Self-contained HTML report with embedded violation clips for offline sharing. |
+| **OSHA citation drill-down** | Link each finding directly to the relevant OSHA 1926 standard text, penalty schedule, and compliance guidance. |
+| **Multi-camera timeline** | Correlate findings across concurrent camera feeds on a unified site timeline. Cross-reference the same person or zone across angles. |
+| **Human-in-the-loop review workflow** | Structured reviewer interface with approve/dispute/escalate actions per finding, audit trail, and corrective action tracking. |
+| **Larger validation set** | Formal evaluation against a labeled dataset of 100+ annotated construction safety events across diverse camera conditions. |
+| **Live stream monitoring** | Real-time analysis mode for active RTSP or RTMP camera feeds. |
+| **Site-specific PPE profiles** | Per-site configuration for which PPE items are required in which zones, overriding OSHA defaults with contract-specific requirements. |
+| **Persistent multi-session dashboard** | Analytics view showing violation trends over time, recurrence by zone, and improvement tracking after corrective actions. |
+| **Webhook and alert integration** | Push high-severity findings to Slack, PagerDuty, or site management systems for immediate notification without requiring a browser session. |
+| **Improved confidence calibration** | Calibrate confidence scores against a labeled validation set to produce better-calibrated probability estimates rather than raw model outputs. |
 
 ---
 
@@ -257,136 +805,11 @@ Tests cover: mock data shape validation, storage CRUD, and hit deduplication log
 | `/api/export` | GET | Returns session findings as JSON, CSV, or Markdown |
 | `/api/stream` | GET | Server-sent events for live analysis progress |
 | `/api/demo` | GET | Returns mock session for demo mode |
-| `/api/upload` | POST | Uploads video to S3 bucket (configurable) |
+| `/api/upload` | POST | Uploads video to S3 bucket |
 | `/api/fetch-video` | GET | Proxies video for playback when presign is unavailable |
-
----
-
-## Output Artifacts
-
-All exports are generated from the session findings stored in `data/sessions.json`.
-
-| File | Format | Contents |
-|---|---|---|
-| `sitesentinel-{sessionId}.json` | JSON array | All findings with full schema |
-| `sitesentinel-{sessionId}.csv` | CSV | Flat finding rows: id, timestamp, clip window, violation type, severity, confidence, zone, PPE status, evidence, action |
-| `sitesentinel-{sessionId}.md` | Markdown | Narrative report: summary, top 5 urgent findings, full findings table, recommended next steps |
-
----
-
-## Evaluation
-
-The `/validation` route provides a manual precision/recall calculator for measuring model output quality against ground truth annotations.
-
-| Metric | Description |
-|---|---|
-| **Precision** | True positives / (true positives + false positives) — how many flagged moments are actual violations |
-| **Recall** | True positives / (true positives + false negatives) — how many actual violations were caught |
-| **F1** | Harmonic mean of precision and recall |
-| **Timestamp accuracy** | Whether the violation timestamp falls within ±10 seconds of the ground truth moment |
-| **False positive review** | Reviewer examines flagged clips to confirm or dismiss findings |
-| **Severity ranking quality** | Whether high-severity violations rank above medium and low in the queue |
-
----
-
-## Limitations
-
-| Limitation | Description |
-|---|---|
-| **Occlusion** | PPE status is reported as `unclear` when a worker is partially occluded; findings are still generated for human review |
-| **Lighting variance** | Poor lighting, backlighting, or night footage reduces Marengo embedding quality and Pegasus visual accuracy |
-| **Camera angle dependency** | Overhead or distant cameras may not resolve individual PPE items; confidence scores reflect this uncertainty |
-| **No facial recognition** | Workers are not individually identified; the same worker may appear in multiple findings |
-| **Context-dependent PPE rules** | The system applies standard OSHA defaults. Site-specific PPE policies (e.g., gloves not required in all zones) are not configurable in the current version |
-| **No real-time processing** | Analysis is triggered per video session; live stream monitoring is planned |
-| **Bedrock async latency** | Marengo video embedding via `StartAsyncInvoke` involves polling latency; analysis time scales with video duration |
-
----
-
-## Hackathon Demo
-
-### Requirements
-
-- AWS credentials with Bedrock access (TwelveLabs Marengo + Pegasus enabled)
-- S3 bucket containing at least one construction site video
-- `BEDROCK_OUTPUT_S3_URI` pointing to a writable S3 prefix for Marengo async output
-
-### Demo flow (live)
-
-```
-1. Open /analyze
-2. Paste S3 URI of construction site footage
-3. Click "Load Video" → confirm playback
-4. Click "Analyze Video"
-5. Watch the 4-step pipeline progress in real time
-6. /findings opens automatically when analysis completes
-7. Review violations by severity — click any row to jump to the timestamp
-8. Open /map to see violations plotted by site zone
-9. Export findings as JSON or Markdown
-10. Open /validation and enter ground truth counts to compute precision/recall/F1
-```
-
-### Demo flow (mock — no credentials)
-
-```bash
-MOCK_MODE=true npm run dev
-```
-
-Follow steps 1–10 above. Analysis completes instantly with 10 pre-built realistic findings across all severity levels, violation types, and site zones.
-
----
-
-## Future Improvements
-
-| Improvement | Description |
-|---|---|
-| **Persistent dashboard** | Multi-session analytics view with violation trends over time |
-| **Evidence clip extraction** | Automatically trim and export the flagged video segment as a standalone clip |
-| **OSHA citation drill-down** | Link each finding directly to the relevant OSHA standard text and penalty schedule |
-| **Multi-camera timeline** | Correlate findings across concurrent camera feeds on a unified site timeline |
-| **PDF report export** | Formatted PDF safety report for regulatory documentation |
-| **Live stream monitoring** | Real-time analysis mode for active camera feeds |
-| **Site-specific PPE profiles** | Per-site configuration for which PPE items are required in which zones |
-| **Webhook / alert integration** | Push high-severity findings to Slack, PagerDuty, or site management systems |
-
----
-
-## Project Structure
-
-```
-sitesentinel-ai/
-├── app/
-│   ├── page.tsx              # Landing — pipeline diagram, latest session stats
-│   ├── analyze/              # Video input + analysis trigger
-│   ├── findings/             # Findings review queue with video sync
-│   ├── map/                  # SVG site map with violation pins
-│   ├── validation/           # Precision/recall/F1 calculator
-│   └── api/
-│       ├── analyze/          # Main orchestration endpoint
-│       ├── presign/          # S3 URI → presigned HTTPS URL
-│       ├── export/           # JSON / CSV / Markdown export
-│       ├── stream/           # Server-sent events for pipeline progress
-│       ├── demo/             # Mock session endpoint
-│       ├── upload/           # S3 video upload
-│       └── fetch-video/      # Video proxy fallback
-├── components/               # UI components (shadcn/ui + custom)
-├── lib/
-│   ├── bedrock.ts            # AWS Bedrock client (InvokeModel + StartAsyncInvoke)
-│   ├── marengo.ts            # Semantic search: 40+ queries, cosine scoring, dedup
-│   ├── pegasus.ts            # Structured clip analysis, two-pass full-video, JSON Schema
-│   ├── storage.ts            # Flat JSON session persistence
-│   ├── mock.ts               # 10 realistic demo findings
-│   └── utils.ts              # Shared utilities
-├── types/
-│   └── index.ts              # SafetyFinding, Session, ViolationType, OSHA_CITATIONS
-├── __tests__/
-│   ├── mock.test.ts          # Mock data shape validation
-│   ├── storage.test.ts       # Session CRUD tests
-│   └── helpers.test.ts       # Deduplication and utility tests
-├── twelvelabs-bedrock-workshop.ipynb   # Reference notebook
-├── .env.example
-└── package.json
-```
+| `/api/sessions` | GET / POST | List sessions or create a new session record |
+| `/api/sessions/latest` | GET | Returns most recent session |
+| `/api/sessions/[id]` | GET | Returns session by ID |
 
 ---
 
